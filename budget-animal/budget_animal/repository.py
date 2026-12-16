@@ -8,8 +8,8 @@ with one table each and be handed to :class:`budget_animal.ledger.Ledger`.
 Methods are async so a network store does not have to block Flet's UI thread.
 The JSON implementation does its file work in a worker thread.
 
-Version 1 files (expenses only, with a fixed category name) are migrated to
-version 2 on open. A broken file is never rewritten.
+Version 1 and 2 files are migrated to version 3 on open. A broken file is
+never rewritten.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Protocol
@@ -26,9 +26,13 @@ from budget_animal.models import (
     DEFAULT_NIGHT_END,
     Expense,
     ExpenseError,
+    CounterEntry,
+    CounterType,
     NightPlan,
     Settings,
     SpendingCategory,
+    counter_entry_from_mapping,
+    counter_type_from_mapping,
     category_from_mapping,
     default_categories,
     default_settings,
@@ -38,7 +42,7 @@ from budget_animal.models import (
     settings_from_mapping,
 )
 
-STORE_VERSION = 2
+STORE_VERSION = 3
 
 
 class RepositoryError(Exception):
@@ -51,6 +55,8 @@ class BudgetDocument:
     expenses: list[Expense]
     settings: Settings
     night_plans: list[NightPlan]
+    counter_types: list[CounterType] = field(default_factory=list)
+    counter_entries: list[CounterEntry] = field(default_factory=list)
 
 
 class BudgetRepository(Protocol):
@@ -88,6 +94,18 @@ class BudgetRepository(Protocol):
 
     async def delete_night_plan(self, night) -> bool:
         """Drop the override for one night. Return False if there wasn't one."""
+
+    async def list_counter_types(self) -> list[CounterType]:
+        """Optional +1 types. Empty until the person adds one."""
+
+    async def replace_counter_types(self, counter_types: list[CounterType]) -> None:
+        """Replace the counter type list."""
+
+    async def list_counter_entries(self) -> list[CounterEntry]:
+        """Taps recorded for a counter on a night."""
+
+    async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
+        """Replace every counter tally."""
 
 
 def empty_document() -> BudgetDocument:
@@ -141,6 +159,18 @@ class InMemoryBudgetRepository:
         updated, removed = _delete_plan(self._document, night)
         self._document = updated
         return removed
+
+    async def list_counter_types(self) -> list[CounterType]:
+        return list(self._document.counter_types)
+
+    async def replace_counter_types(self, counter_types: list[CounterType]) -> None:
+        self._document = _replace(self._document, counter_types=list(counter_types))
+
+    async def list_counter_entries(self) -> list[CounterEntry]:
+        return list(self._document.counter_entries)
+
+    async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
+        self._document = _replace(self._document, counter_entries=list(entries))
 
 
 class JsonFileBudgetRepository:
@@ -210,6 +240,18 @@ class JsonFileBudgetRepository:
         await self._mutate(apply)
         return removed
 
+    async def list_counter_types(self) -> list[CounterType]:
+        return list((await self._read()).counter_types)
+
+    async def replace_counter_types(self, counter_types: list[CounterType]) -> None:
+        await self._mutate(lambda document: _replace(document, counter_types=list(counter_types)))
+
+    async def list_counter_entries(self) -> list[CounterEntry]:
+        return list((await self._read()).counter_entries)
+
+    async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
+        await self._mutate(lambda document: _replace(document, counter_entries=list(entries)))
+
     async def _read(self) -> BudgetDocument:
         async with self._lock:
             return await asyncio.to_thread(self._ensure)
@@ -265,8 +307,8 @@ def read_budget_file(path: Path, *, tz: tzinfo) -> tuple[BudgetDocument, bool]:
     version = payload.get("version")
     if version == 1:
         return _migrate_v1(path, payload, tz), True
-    if version == STORE_VERSION:
-        return _parse_v2(path, payload), False
+    if version in {2, STORE_VERSION}:
+        return _parse_v2(path, payload), version != STORE_VERSION
     raise RepositoryError(f"Couldn't read {path}: unsupported budget file.")
 
 
@@ -281,6 +323,8 @@ def write_budget_file(path: Path, document: BudgetDocument) -> None:
         "night_plans": [
             plan.to_dict() for plan in sorted(document.night_plans, key=lambda item: item.night)
         ],
+        "counter_types": [item.to_dict() for item in document.counter_types],
+        "counter_entries": [item.to_dict() for item in document.counter_entries],
     }
     text = json.dumps(payload, indent=2) + "\n"
     temporary = path.with_name(path.name + ".tmp")
@@ -347,6 +391,8 @@ def _parse_v2(path: Path, payload: dict) -> BudgetDocument:
         expenses = _parse_expenses(payload.get("expenses"))
         settings = settings_from_mapping(payload.get("settings"))
         plans = _parse_plans(payload.get("night_plans", []))
+        counter_types = _parse_counter_types(payload.get("counter_types", []))
+        counter_entries = _parse_counter_entries(payload.get("counter_entries", []))
     except ExpenseError as exc:
         raise RepositoryError(f"Couldn't read {path}: {exc}") from exc
     return BudgetDocument(
@@ -354,6 +400,8 @@ def _parse_v2(path: Path, payload: dict) -> BudgetDocument:
         expenses=expenses,
         settings=settings,
         night_plans=plans,
+        counter_types=counter_types,
+        counter_entries=counter_entries,
     )
 
 
@@ -383,6 +431,18 @@ def _parse_expenses(raw: object) -> list[Expense]:
         seen.add(expense.id)
         expenses.append(expense)
     return expenses
+
+
+def _parse_counter_types(raw: object) -> list[CounterType]:
+    if not isinstance(raw, list):
+        raise ExpenseError("counter types are missing.")
+    return [counter_type_from_mapping(item) for item in raw]
+
+
+def _parse_counter_entries(raw: object) -> list[CounterEntry]:
+    if not isinstance(raw, list):
+        raise ExpenseError("counter entries are missing.")
+    return [counter_entry_from_mapping(item) for item in raw]
 
 
 def _parse_plans(raw: object) -> list[NightPlan]:
@@ -420,12 +480,16 @@ def _replace(
     expenses: list[Expense] | None = None,
     settings: Settings | None = None,
     night_plans: list[NightPlan] | None = None,
+    counter_types: list[CounterType] | None = None,
+    counter_entries: list[CounterEntry] | None = None,
 ) -> BudgetDocument:
     return BudgetDocument(
         categories=document.categories if categories is None else categories,
         expenses=document.expenses if expenses is None else expenses,
         settings=document.settings if settings is None else settings,
         night_plans=document.night_plans if night_plans is None else night_plans,
+        counter_types=document.counter_types if counter_types is None else counter_types,
+        counter_entries=document.counter_entries if counter_entries is None else counter_entries,
     )
 
 

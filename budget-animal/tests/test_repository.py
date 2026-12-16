@@ -52,7 +52,7 @@ def test_roundtrip_is_newest_night_first_and_reloads(tmp_path: Path):
 
     assert asyncio.run(scenario()) == (["late", "early"], ["late", "early"])
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 2
+    assert payload["version"] == 3
     assert [item["id"] for item in payload["categories"]] == [
         "drinks",
         "entry",
@@ -60,7 +60,10 @@ def test_roundtrip_is_newest_night_first_and_reloads(tmp_path: Path):
         "food",
         "other",
     ]
-    assert payload["settings"]["night_end"] == "06:00"
+    assert "night_end" not in payload["settings"]
+    assert payload["settings"]["counters_enabled"] is False
+    assert payload["categories"][0]["kind"] == "night"
+    assert payload["categories"][3]["kind"] == "daily"
     assert not (tmp_path / "nested" / "expenses.json.tmp").exists()
 
 
@@ -94,7 +97,7 @@ def test_version_1_file_migrates_a_two_am_round_onto_the_previous_night(tmp_path
     assert expenses[0].night_date == date(2026, 12, 16)
     assert expenses[0].note == "one more"
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 2
+    assert migrated["version"] == 3
     assert migrated["expenses"][0]["category_id"] == "drinks"
     assert migrated["expenses"][0]["night_date"] == "2026-12-16"
 
@@ -133,18 +136,18 @@ def test_update_and_night_plan_roundtrip(tmp_path: Path):
         repo = JsonFileBudgetRepository(path, tz=timezone.utc)
         await repo.add_expense(_expense("keep", 21))
         await repo.update_expense(_expense("keep", 21, date(2026, 6, 13)))
-        await repo.save_settings(Settings(night_limit_cents=8000, month_limit_cents=None, night_end=time(5, 30)))
+        await repo.save_settings(Settings(night_limit_cents=8000, month_limit_cents=None))
         await repo.upsert_night_plan(NightPlan(night=date(2026, 6, 15), limit_cents=5000))
         await repo.upsert_night_plan(NightPlan(night=date(2026, 6, 15), limit_cents=4000))
         expense = (await repo.list_expenses())[0]
         plans = await repo.list_night_plans()
         settings = await repo.get_settings()
-        return expense.night_date, plans[0].limit_cents, settings.night_end
+        return expense.night_date, plans[0].limit_cents, settings.comment_language
 
-    night, plan, night_end = asyncio.run(scenario())
+    night, plan, language = asyncio.run(scenario())
     assert night == date(2026, 6, 13)
     assert plan == 4000
-    assert night_end == time(5, 30)
+    assert language == "en"
 
 
 def test_failed_write_leaves_the_previous_file(tmp_path: Path):

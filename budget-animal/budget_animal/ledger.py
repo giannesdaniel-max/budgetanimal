@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timezone, tzinfo
+from uuid import uuid4
 
+from budget_animal.kinds import NIGHT, default_entry_date
 from budget_animal.limits import LimitCrossing, LimitLevel, limit_crossing, limit_level
 from budget_animal.models import (
+    CounterEntry,
+    CounterType,
     Expense,
     ExpenseError,
     NightPlan,
     Settings,
     SpendingCategory,
     new_category,
+    new_counter_type,
     new_expense,
-    night_date_for,
     parse_limit_to_cents,
 )
 from budget_animal.repository import BudgetRepository
@@ -53,8 +57,8 @@ class HomeSnapshot:
     month_year: int
     month: int
     month_progress: Progress
-    night_end: time
     using_plan: bool
+    night_end: time | None = None
 
 
 class Ledger:
@@ -77,12 +81,11 @@ class Ledger:
 
         settings = await self._repository.get_settings()
         categories = await self._repository.list_categories()
-        self._require_category(categories, category_id, allow_archived=False)
+        category = self._require_category(categories, category_id, allow_archived=False)
         moment = now or datetime.now(timezone.utc)
         when = created_at or moment
-        tonight = night_date_for(moment, settings.night_end, self._tz)
-        evening = night_date if night_date is not None else night_date_for(when, settings.night_end, self._tz)
-        self._require_started(evening, tonight)
+        evening = night_date if night_date is not None else default_entry_date(category.kind, when, self._tz)
+        self._require_started(evening, _latest_allowed(moment, self._tz))
 
         expense = new_expense(
             amount_cents=amount_cents,
@@ -90,8 +93,6 @@ class Ledger:
             note=note,
             created_at=when,
             night_date=evening,
-            night_end=settings.night_end,
-            tz=self._tz,
             expense_id=expense_id,
         )
         warnings = await self._warnings_for(expense, previous=None, settings=settings)
@@ -119,8 +120,7 @@ class Ledger:
         )
         settings = await self._repository.get_settings()
         moment = now or datetime.now(timezone.utc)
-        tonight = night_date_for(moment, settings.night_end, self._tz)
-        self._require_started(night_date, tonight)
+        self._require_started(night_date, _latest_allowed(moment, self._tz))
         updated = new_expense(
             amount_cents=amount_cents,
             category_id=category_id,
@@ -167,11 +167,13 @@ class Ledger:
     async def home(self, *, now: datetime | None = None) -> HomeSnapshot:
         moment = now or datetime.now(timezone.utc)
         settings = await self._repository.get_settings()
-        tonight = night_date_for(moment, settings.night_end, self._tz)
+        local = moment.astimezone(self._tz)
+        tonight = default_entry_date(NIGHT, moment, self._tz)
         expenses = await self._repository.list_expenses()
+        categories = await self._repository.list_categories()
         night_limit, using_plan = await self._night_limit(tonight, settings)
-        night_spent = _sum_night(expenses, tonight)
-        month_spent = _sum_month(expenses, tonight.year, tonight.month)
+        night_spent = _sum_night(expenses, tonight, categories)
+        month_spent = _sum_month(expenses, local.year, local.month)
         return HomeSnapshot(
             tonight=tonight,
             night=Progress(
@@ -179,22 +181,23 @@ class Ledger:
                 limit_cents=night_limit,
                 level=limit_level(night_spent, night_limit),
             ),
-            month_year=tonight.year,
-            month=tonight.month,
+            month_year=local.year,
+            month=local.month,
             month_progress=Progress(
                 spent_cents=month_spent,
                 limit_cents=settings.month_limit_cents,
                 level=limit_level(month_spent, settings.month_limit_cents),
             ),
-            night_end=settings.night_end,
+            night_end=None,
             using_plan=using_plan,
         )
 
     async def night_progress(self, night: date) -> Progress:
         settings = await self._repository.get_settings()
         expenses = await self._repository.list_expenses()
+        categories = await self._repository.list_categories()
         limit, _using_plan = await self._night_limit(night, settings)
-        spent = _sum_night(expenses, night)
+        spent = _sum_night(expenses, night, categories)
         return Progress(spent_cents=spent, limit_cents=limit, level=limit_level(spent, limit))
 
     async def save_settings(self, settings: Settings) -> None:
@@ -211,11 +214,18 @@ class Ledger:
             return
         await self._repository.upsert_night_plan(NightPlan(night=night, limit_cents=limit))
 
-    async def add_category(self, *, name: str, emoji: str, color: str) -> SpendingCategory:
+    async def add_category(
+        self,
+        *,
+        name: str,
+        emoji: str,
+        color: str,
+        kind: str | None = None,
+    ) -> SpendingCategory:
         categories = await self._repository.list_categories()
         self._require_unique_name(categories, name, ignore_id=None)
         position = max((category.position for category in categories), default=-1) + 1
-        created = new_category(name=name, emoji=emoji, color=color, position=position)
+        created = new_category(name=name, emoji=emoji, color=color, position=position, kind=kind)
         await self._repository.replace_categories([*categories, created])
         return created
 
@@ -226,6 +236,7 @@ class Ledger:
         name: str,
         emoji: str,
         color: str,
+        kind: str | None = None,
     ) -> SpendingCategory:
         categories = await self._repository.list_categories()
         current = self._find_category(categories, category_id)
@@ -236,6 +247,7 @@ class Ledger:
             color=color,
             position=current.position,
             category_id=current.id,
+            kind=current.kind if kind is None else kind,
             archived=current.archived,
         )
         await self._repository.replace_categories(
@@ -294,6 +306,71 @@ class Ledger:
             [restored if category.id == category_id else category for category in categories]
         )
 
+    async def list_counter_types(self) -> list[CounterType]:
+        return await self._repository.list_counter_types()
+
+    async def add_counter_type(self, *, name: str, emoji: str) -> CounterType:
+        types = await self._repository.list_counter_types()
+        position = max((item.position for item in types), default=-1) + 1
+        created = new_counter_type(name=name, emoji=emoji, position=position)
+        await self._repository.replace_counter_types([*types, created])
+        return created
+
+    async def remove_counter_type(self, counter_id: str) -> None:
+        types = [item for item in await self._repository.list_counter_types() if item.id != counter_id]
+        entries = [
+            item for item in await self._repository.list_counter_entries() if item.counter_id != counter_id
+        ]
+        await self._repository.replace_counter_types(types)
+        await self._repository.replace_counter_entries(entries)
+
+    async def counters_for(self, night: date) -> list[tuple[CounterType, int]]:
+        types = await self._repository.list_counter_types()
+        entries = await self._repository.list_counter_entries()
+        counts = {entry.counter_id: entry.count for entry in entries if entry.night == night}
+        ordered = sorted(types, key=lambda item: (item.position, item.name))
+        return [(item, counts.get(item.id, 0)) for item in ordered]
+
+    async def bump_counter(self, counter_id: str, night: date) -> int:
+        """Add one tap. Refuses to run until counters are on and consented."""
+
+        settings = await self._repository.get_settings()
+        if not settings.counters_consented or not settings.counters_enabled:
+            raise ExpenseError("Counters are off.")
+        types = await self._repository.list_counter_types()
+        if not any(item.id == counter_id for item in types):
+            raise ExpenseError("That counter is gone.")
+        entries = list(await self._repository.list_counter_entries())
+        found = next(
+            (item for item in entries if item.counter_id == counter_id and item.night == night),
+            None,
+        )
+        if found is None:
+            entries.append(CounterEntry(id=str(uuid4()), counter_id=counter_id, night=night, count=1))
+            count = 1
+        else:
+            count = found.count + 1
+            entries = [replace(item, count=count) if item.id == found.id else item for item in entries]
+        await self._repository.replace_counter_entries(entries)
+        return count
+
+    async def consent_counters(self) -> Settings:
+        current = await self._repository.get_settings()
+        updated = replace(current, counters_consented=True, counters_enabled=True)
+        await self._repository.save_settings(updated)
+        return updated
+
+    async def set_counters_enabled(self, enabled: bool, *, delete_data: bool = False) -> Settings:
+        current = await self._repository.get_settings()
+        if enabled and not current.counters_consented:
+            raise ExpenseError("Counters need a yes first.")
+        updated = replace(current, counters_enabled=enabled)
+        await self._repository.save_settings(updated)
+        if not enabled and delete_data:
+            await self._repository.replace_counter_entries([])
+            await self._repository.replace_counter_types([])
+        return updated
+
     async def _warnings_for(
         self,
         expense: Expense,
@@ -304,12 +381,19 @@ class Ledger:
         expenses = await self._repository.list_expenses()
         warnings: list[LimitWarning] = []
 
+        categories = await self._repository.list_categories()
+        night_ids = {category.id for category in categories if category.kind == NIGHT}
+        counting = expense.category_id in night_ids
         night_limit, _using_plan = await self._night_limit(expense.night_date, settings)
-        before_night = _sum_night(expenses, expense.night_date)
-        if previous is not None and previous.night_date == expense.night_date:
+        before_night = _sum_night(expenses, expense.night_date, categories)
+        if (
+            previous is not None
+            and previous.night_date == expense.night_date
+            and previous.category_id in night_ids
+        ):
             before_night -= previous.amount_cents
-        after_night = before_night + expense.amount_cents
-        night_cross = limit_crossing(before_night, after_night, night_limit)
+        after_night = before_night + (expense.amount_cents if counting else 0)
+        night_cross = limit_crossing(before_night, after_night, night_limit) if counting else None
         if night_cross is not None and night_limit is not None:
             warnings.append(
                 LimitWarning(
@@ -396,8 +480,20 @@ class Ledger:
                 raise ExpenseError("You already have a category with that name.")
 
 
-def _sum_night(expenses: list[Expense], night: date) -> int:
-    return sum(expense.amount_cents for expense in expenses if expense.night_date == night)
+def _sum_night(expenses: list[Expense], night: date, categories: list[SpendingCategory]) -> int:
+    night_ids = {category.id for category in categories if category.kind == NIGHT}
+    return sum(
+        expense.amount_cents
+        for expense in expenses
+        if expense.night_date == night and expense.category_id in night_ids
+    )
+
+
+def _latest_allowed(moment: datetime, tz: tzinfo) -> date:
+    """The latest date a round can count for: today, even before noon."""
+
+    local = moment.astimezone(tz)
+    return local.date()
 
 
 def _sum_month(expenses: list[Expense], year: int, month: int) -> int:

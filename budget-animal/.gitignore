@@ -7,3 +7,12 @@ build/
 dist/
 *.egg-info/
 .DS_Store
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.json
+credentials.json
+service-account*.json
