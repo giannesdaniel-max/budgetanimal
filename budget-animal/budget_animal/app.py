@@ -1,8 +1,8 @@
 """Budget Animal screens.
 
-Home is quick entry plus tonight and this month. History groups rounds by
-night and can move one to another evening. Settings holds the limits, the
-hour a night ends, and the categories.
+Home is this month plus quick entry. Plans holds the limits. Categories is
+where those tiles are edited. History groups rounds by night. Settings keeps
+the hour a night ends.
 """
 
 from __future__ import annotations
@@ -42,14 +42,12 @@ from budget_animal.repository import JsonFileBudgetRepository, RepositoryError
 from budget_animal.theme import (
     BG,
     COLOR_SWATCHES,
-    CYAN,
     INK,
     LEVEL_COLOR,
-    LIME,
     LINE,
+    MINT,
     MUTED,
     OVER,
-    PINK,
     SURFACE,
     TEXT,
     nightlife_theme,
@@ -78,6 +76,7 @@ class BudgetAnimalApp:
         self._limit_night_draft = ""
         self._limit_month_draft = ""
         self._form_color = COLOR_SWATCHES[0]
+        self._form_return_tab = 2
         self._editing: Expense | None = None
         self._edit_night: date | None = None
         self._edit_category_id = "drinks"
@@ -159,7 +158,7 @@ class BudgetAnimalApp:
                                 color=TEXT,
                             ),
                             ft.Text(message, size=14, color=MUTED, selectable=True),
-                            ft.Text("Nothing was changed.", size=14, color=PINK),
+                            ft.Text("Nothing was changed.", size=14, color=OVER),
                         ],
                     ),
                 )
@@ -180,9 +179,8 @@ class BudgetAnimalApp:
         if active and self.selected_id not in {category.id for category in active}:
             self.selected_id = active[0].id
         selected = next((category for category in active if category.id == self.selected_id), None)
-        accent = selected.color if selected is not None else CYAN
+        accent = selected.color if selected is not None else MINT
         expenses = await self._ledger.expenses()
-        target = self._entry_night or home.tonight
         self._error = ft.Text("", size=13, color=OVER, visible=False)
         self._amount_field = self._field(
             "Other amount",
@@ -212,75 +210,47 @@ class BudgetAnimalApp:
             on_click=self._add_custom,
             content=ft.Text("Add", size=16, weight=ft.FontWeight.W_700, color=INK),
         )
+        tiles = [self._category_tile(category) for category in active]
+        tiles.append(self._new_category_tile())
         controls: list[ft.Control] = [
             self._wordmark(),
-            self._progress_card(home),
-            self._plan_row(home),
-            self._night_row(home),
+            self._month_card(home, expenses, categories),
+            self._kicker("Log a round"),
+            ft.Row(
+                wrap=True,
+                spacing=8,
+                run_spacing=8,
+                alignment=ft.MainAxisAlignment.CENTER,
+                controls=tiles,
+            ),
         ]
-        if target != home.tonight:
-            other = await self._ledger.night_progress(target)
-            controls.append(
-                self._progress_line(
-                    night_heading(target, tonight=home.tonight),
-                    other,
-                )
-            )
         if not active:
-            controls.append(
-                ft.Text("Add a category in Settings before logging a round.", size=14, color=MUTED)
-            )
+            controls.append(ft.Text("Add a category, then tap it to log a round.", size=14, color=MUTED))
         else:
             controls.extend(
                 [
-                    ft.Column(
+                    ft.Row(
+                        wrap=True,
                         spacing=8,
-                        controls=[
-                            self._kicker("What was it"),
-                            ft.Row(
-                                wrap=True,
-                                spacing=8,
-                                run_spacing=8,
-                                alignment=ft.MainAxisAlignment.CENTER,
-                                controls=[self._category_tile(category) for category in active],
-                            ),
-                        ],
+                        run_spacing=8,
+                        alignment=ft.MainAxisAlignment.CENTER,
+                        controls=[self._amount_chip(euros, accent) for euros in QUICK_AMOUNT_EUROS],
                     ),
-                    ft.Column(
+                    ft.Row(
                         spacing=8,
-                        controls=[
-                            self._kicker("How much"),
-                            ft.Row(
-                                wrap=True,
-                                spacing=8,
-                                run_spacing=8,
-                                alignment=ft.MainAxisAlignment.CENTER,
-                                controls=[
-                                    self._amount_chip(euros, accent) for euros in QUICK_AMOUNT_EUROS
-                                ],
-                            ),
-                            ft.Row(
-                                spacing=8,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[self._amount_field, add_button],
-                            ),
-                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[self._amount_field, add_button],
                     ),
                     self._note_field,
+                    self._night_row(home),
                     self._error,
                 ]
             )
-        recent = expenses[:RECENT_LIMIT]
-        controls.append(self._kicker("Latest"))
-        if recent:
-            controls.extend(self._expense_row(item, editable=True) for item in recent)
-        else:
-            controls.append(ft.Text("Your rounds will land here.", size=13, color=MUTED))
         assert self._body is not None
         self._body.controls = controls
 
     async def _show_history(self) -> None:
-        self._tab = 1
+        self._tab = 3
         self._screen = "history"
         self._amount_field = None
         self._note_field = None
@@ -310,19 +280,75 @@ class BudgetAnimalApp:
                     self._expense_row(item, editable=True, night_end=settings.night_end)
                     for item in items
                 )
-        controls.append(self._store_caption())
+        assert self._body is not None
+        self._body.controls = controls
+
+    async def _show_plans(self) -> None:
+        self._tab = 1
+        self._screen = "plans"
+        self._amount_field = None
+        self._note_field = None
+        home = await self._ledger.home()
+        settings = await self._ledger.settings()
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._progress_line("Tonight", home.night),
+            ft.Text(
+                "Tonight's plan replaces the night limit for this night only.",
+                size=13,
+                color=MUTED,
+            ),
+            self._plan_row(home),
+            self._kicker("Defaults"),
+            ft.Text("Leave a field empty to turn that limit off.", size=13, color=MUTED),
+            self._field(
+                "Night limit",
+                value=self._seed_limit_draft("night", settings.night_limit_cents),
+                key="night-limit",
+                on_change=self._remember_night_limit,
+                on_blur=self._remember_night_limit,
+            ),
+            self._field(
+                "Month limit",
+                value=self._seed_limit_draft("month", settings.month_limit_cents),
+                key="month-limit",
+                on_change=self._remember_month_limit,
+                on_blur=self._remember_month_limit,
+            ),
+            self._text_button("Save limits", self._save_limits),
+        ]
+
+    async def _show_categories(self) -> None:
+        self._tab = 2
+        self._screen = "categories"
+        self._amount_field = None
+        self._note_field = None
+        categories = await self._remember_categories()
+        active = [category for category in categories if not category.archived]
+        archived = [category for category in categories if category.archived]
+        controls: list[ft.Control] = [self._wordmark(), self._kicker("Categories")]
+        if not active:
+            controls.append(ft.Text("No categories yet.", size=13, color=MUTED))
+        for index, category in enumerate(active):
+            controls.append(self._category_admin_row(category, index, len(active)))
+        controls.append(self._text_button("Add category", self._open_new_category))
+        if archived:
+            controls.append(self._kicker("Archived"))
+            controls.append(
+                ft.Text("Hidden from entry. History still shows them.", size=13, color=MUTED)
+            )
+            for category in archived:
+                controls.append(self._archived_row(category))
         assert self._body is not None
         self._body.controls = controls
 
     async def _show_settings(self) -> None:
-        self._tab = 2
+        self._tab = 4
         self._screen = "settings"
         self._amount_field = None
         self._note_field = None
         settings = await self._ledger.settings()
-        categories = await self._remember_categories()
-        active = [category for category in categories if not category.archived]
-        archived = [category for category in categories if category.archived]
         controls: list[ft.Control] = [
             self._wordmark(),
             self._kicker("Night ends"),
@@ -345,37 +371,9 @@ class BudgetAnimalApp:
                     for label in NIGHT_END_PRESETS
                 ],
             ),
-            self._kicker("Default limits"),
-            ft.Text("Leave a field empty to turn that limit off.", size=13, color=MUTED),
-            self._field(
-                "Night limit",
-                value=self._seed_limit_draft("night", settings.night_limit_cents),
-                key="night-limit",
-                on_change=self._remember_night_limit,
-                on_blur=self._remember_night_limit,
-            ),
-            self._field(
-                "Month limit",
-                value=self._seed_limit_draft("month", settings.month_limit_cents),
-                key="month-limit",
-                on_change=self._remember_month_limit,
-                on_blur=self._remember_month_limit,
-            ),
-            self._text_button("Save limits", self._save_limits),
-            self._kicker("Categories"),
+            self._kicker("On this computer"),
+            self._store_caption(),
         ]
-        if not active:
-            controls.append(ft.Text("No categories yet.", size=13, color=MUTED))
-        for index, category in enumerate(active):
-            controls.append(self._category_admin_row(category, index, len(active)))
-        controls.append(self._text_button("Add category", self._open_new_category))
-        if archived:
-            controls.append(self._kicker("Archived"))
-            controls.append(
-                ft.Text("Hidden from entry. History still shows them.", size=13, color=MUTED)
-            )
-            for category in archived:
-                controls.append(self._archived_row(category))
         assert self._body is not None
         self._body.controls = controls
 
@@ -445,7 +443,7 @@ class BudgetAnimalApp:
             ft.Row(
                 spacing=8,
                 controls=[
-                    self._text_button("Back", self._back_to_settings),
+                    self._text_button("Back", self._back_from_category),
                     self._text_button("Save", self._save_category_form),
                 ],
             ),
@@ -453,7 +451,13 @@ class BudgetAnimalApp:
 
     async def _on_nav(self, event: ft.Event[ft.NavigationBar]) -> None:
         index = event.control.selected_index
-        if index == self._tab and self._screen in {"home", "history", "settings"}:
+        if index == self._tab and self._screen in {
+            "home",
+            "plans",
+            "categories",
+            "history",
+            "settings",
+        }:
             return
         self._capture_draft()
         await self._open_tab(index)
@@ -465,6 +469,10 @@ class BudgetAnimalApp:
         if index == 0:
             await self._show_home()
         elif index == 1:
+            await self._show_plans()
+        elif index == 2:
+            await self._show_categories()
+        elif index == 3:
             await self._show_history()
         else:
             await self._show_settings()
@@ -558,11 +566,7 @@ class BudgetAnimalApp:
         self._toast(f"Removed {format_eur(removed.amount_cents)} {name}", undo=_undo)
 
     async def _refresh_current(self) -> None:
-        if self._screen == "history" or self._tab == 1 and self._screen != "edit":
-            await self._show_history()
-        elif self._screen == "settings":
-            await self._show_settings()
-        elif self._screen == "edit" and self._editing is not None:
+        if self._screen == "edit" and self._editing is not None:
             fresh = next(
                 (item for item in await self._ledger.expenses() if item.id == self._editing.id),
                 None,
@@ -572,7 +576,7 @@ class BudgetAnimalApp:
             else:
                 await self._show_editor(fresh)
         else:
-            await self._show_home()
+            await self._open_tab(self._tab if self._tab >= 0 else 0)
 
     async def _chosen_night(self) -> date | None:
         if self._night_open and self._night_field is not None and (self._night_field.value or "").strip():
@@ -587,7 +591,7 @@ class BudgetAnimalApp:
             self._plan_draft = (
                 "" if home.night.limit_cents is None else _amount_text(home.night.limit_cents)
             )
-        await self._show_home()
+        await self._show_plans()
         self.page.update()
 
     async def _save_plan(self, _event: ft.Event[ft.TextButton]) -> None:
@@ -603,7 +607,7 @@ class BudgetAnimalApp:
             self._toast("Couldn't save tonight's plan.")
             return
         self._plan_open = False
-        await self._show_home()
+        await self._show_plans()
         self.page.update()
 
     async def _clear_plan(self, _event: ft.Event[ft.TextButton]) -> None:
@@ -614,7 +618,7 @@ class BudgetAnimalApp:
             self._toast("Couldn't clear tonight's plan.")
             return
         self._plan_open = False
-        await self._show_home()
+        await self._show_plans()
         self.page.update()
 
     def _set_entry_night(self, night: date | None):
@@ -708,7 +712,7 @@ class BudgetAnimalApp:
         except RepositoryError:
             self._toast("Couldn't save the limits.")
             return
-        await self._show_settings()
+        await self._show_plans()
         self.page.update()
         self._toast("Limits saved.")
 
@@ -787,20 +791,29 @@ class BudgetAnimalApp:
 
         return _on_click
 
-    async def _open_new_category(self, _event: ft.Event[ft.TextButton]) -> None:
+    async def _open_new_category(self, _event: ft.Event[ft.Control]) -> None:
+        self._form_return_tab = 2
+        self._form_color = COLOR_SWATCHES[0]
+        await self._show_category_form(None)
+        self.page.update()
+
+    async def _open_new_from_home(self, _event: ft.Event[ft.Container]) -> None:
+        self._capture_draft()
+        self._form_return_tab = 0
         self._form_color = COLOR_SWATCHES[0]
         await self._show_category_form(None)
         self.page.update()
 
     def _open_category(self, category: SpendingCategory):
         async def _on_click(_event: ft.Event[ft.IconButton]) -> None:
+            self._form_return_tab = 2
             await self._show_category_form(category)
             self.page.update()
 
         return _on_click
 
-    async def _back_to_settings(self, _event: ft.Event[ft.TextButton]) -> None:
-        await self._show_settings()
+    async def _back_from_category(self, _event: ft.Event[ft.TextButton]) -> None:
+        await self._open_tab(self._form_return_tab)
         self.page.update()
 
     async def _save_category_form(self, _event: ft.Event[ft.TextButton]) -> None:
@@ -822,7 +835,7 @@ class BudgetAnimalApp:
         except RepositoryError:
             self._toast("Couldn't save that category.")
             return
-        await self._show_settings()
+        await self._open_tab(self._form_return_tab)
         self.page.update()
 
     def _pick_color(self, color: str):
@@ -862,7 +875,7 @@ class BudgetAnimalApp:
             except ExpenseError as exc:
                 self._toast(str(exc))
                 return
-            await self._show_settings()
+            await self._show_categories()
             self.page.update()
 
         return _on_click
@@ -874,7 +887,7 @@ class BudgetAnimalApp:
             except ExpenseError as exc:
                 self._toast(str(exc))
                 return
-            await self._show_settings()
+            await self._show_categories()
             self.page.update()
             if result == "archived":
                 self._toast("Archived. Older rounds still show it.")
@@ -890,7 +903,7 @@ class BudgetAnimalApp:
             except ExpenseError as exc:
                 self._toast(str(exc))
                 return
-            await self._show_settings()
+            await self._show_categories()
             self.page.update()
 
         return _on_click
@@ -922,25 +935,6 @@ class BudgetAnimalApp:
         return (
             f"{kind} {label} limit "
             f"({format_eur(warning.spent_cents)} / {format_eur(warning.limit_cents)})"
-        )
-
-    def _progress_card(self, home: HomeSnapshot) -> ft.Control:
-        return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=16, vertical=14),
-            border_radius=ft.BorderRadius.all(24),
-            gradient=ft.LinearGradient(
-                begin=ft.Alignment.TOP_LEFT,
-                end=ft.Alignment.BOTTOM_RIGHT,
-                colors=["#241428", "#12141C"],
-            ),
-            border=ft.Border.all(1, "#3A2A48"),
-            content=ft.Column(
-                spacing=12,
-                controls=[
-                    self._progress_line("Tonight", home.night),
-                    self._progress_line(month_label(home.month_year, home.month), home.month_progress),
-                ],
-            ),
         )
 
     def _progress_line(self, title: str, progress: Progress) -> ft.Control:
@@ -1039,6 +1033,105 @@ class BudgetAnimalApp:
                 )
             )
         return ft.Column(spacing=8, controls=controls)
+
+    def _month_card(
+        self,
+        home: HomeSnapshot,
+        expenses: list[Expense],
+        categories: list[SpendingCategory],
+    ) -> ft.Control:
+        progress = home.month_progress
+        color = LEVEL_COLOR[progress.level]
+        if progress.limit_cents is None:
+            detail = "No month limit"
+        else:
+            detail = {
+                LimitLevel.OK: "On track",
+                LimitLevel.NEAR: "Near the limit",
+                LimitLevel.OVER: "Over the limit",
+            }[progress.level]
+        totals: dict[str, int] = {}
+        for expense in expenses:
+            if expense.night_date.year == home.month_year and expense.night_date.month == home.month:
+                totals[expense.category_id] = totals.get(expense.category_id, 0) + expense.amount_cents
+        rows: list[ft.Control] = []
+        for category in categories:
+            cents = totals.get(category.id, 0)
+            if cents <= 0:
+                continue
+            rows.append(
+                ft.Row(
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text(category.emoji, size=16),
+                        ft.Text(category.name, expand=True, size=14, color=TEXT),
+                        ft.Text(
+                            format_eur(cents),
+                            size=14,
+                            weight=ft.FontWeight.W_700,
+                            color=category.color,
+                        ),
+                    ],
+                )
+            )
+        if not rows:
+            rows.append(ft.Text("Nothing logged this month yet.", size=13, color=MUTED))
+        body: list[ft.Control] = [
+            self._kicker(month_label(home.month_year, home.month)),
+            ft.Text(
+                format_eur(progress.spent_cents),
+                style=ft.TextStyle(size=40, weight=ft.FontWeight.W_700, color=color),
+            ),
+        ]
+        fraction = bar_fraction(progress.spent_cents, progress.limit_cents)
+        if fraction is None:
+            body.append(ft.Text(detail, size=12, color=MUTED))
+        else:
+            body.append(
+                ft.Text(
+                    f"{format_eur(progress.spent_cents)} / {format_eur(progress.limit_cents)}",
+                    size=13,
+                    color=color,
+                )
+            )
+            body.append(ft.ProgressBar(value=fraction, color=color, bgcolor="#2A2636", bar_height=8))
+            body.append(ft.Text(detail, size=12, color=color))
+        body.append(ft.Container(height=4))
+        body.extend(rows)
+        return ft.Container(
+            padding=ft.Padding.symmetric(horizontal=16, vertical=14),
+            border_radius=ft.BorderRadius.all(24),
+            gradient=ft.LinearGradient(
+                begin=ft.Alignment.TOP_LEFT,
+                end=ft.Alignment.BOTTOM_RIGHT,
+                colors=["#14241C", "#10141C"],
+            ),
+            border=ft.Border.all(1, "#2A4A3A"),
+            content=ft.Column(spacing=6, controls=body),
+        )
+
+    def _new_category_tile(self) -> ft.Container:
+        return ft.Container(
+            width=104,
+            height=74,
+            border_radius=ft.BorderRadius.all(18),
+            bgcolor=SURFACE,
+            border=ft.Border.all(1, MINT),
+            alignment=ft.Alignment.CENTER,
+            ink=True,
+            tooltip="New category",
+            on_click=self._open_new_from_home,
+            content=ft.Column(
+                spacing=0,
+                tight=True,
+                alignment=ft.MainAxisAlignment.CENTER,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text("+", size=26, weight=ft.FontWeight.W_600, color=MINT),
+                    ft.Text("New", size=12, weight=ft.FontWeight.W_600, color=MINT),
+                ],
+            ),
+        )
 
     def _category_tile(self, category: SpendingCategory) -> ft.Container:
         selected = category.id == self.selected_id
@@ -1182,7 +1275,7 @@ class BudgetAnimalApp:
                     ),
                     ft.IconButton(
                         icon=ft.Icons.EDIT,
-                        icon_color=CYAN,
+                        icon_color=MINT,
                         on_click=self._open_category(category),
                         tooltip="Edit",
                     ),
@@ -1239,8 +1332,8 @@ class BudgetAnimalApp:
         return ft.Container(
             padding=ft.Padding.symmetric(horizontal=12, vertical=8),
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=ft.Colors.with_opacity(0.16, LIME) if selected else SURFACE,
-            border=ft.Border.all(1.5 if selected else 1, LIME if selected else LINE),
+            bgcolor=ft.Colors.with_opacity(0.16, MINT) if selected else SURFACE,
+            border=ft.Border.all(1.5 if selected else 1, MINT if selected else LINE),
             ink=True,
             on_click=on_click,
             content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=TEXT),
@@ -1253,7 +1346,7 @@ class BudgetAnimalApp:
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=6,
                 controls=[
-                    ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=PINK),
+                    ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=MINT),
                     ft.Text("Nothing logged yet", size=18, weight=ft.FontWeight.W_700, color=TEXT),
                     ft.Text("The night is young.", size=13, color=MUTED),
                 ],
@@ -1271,7 +1364,7 @@ class BudgetAnimalApp:
                         ft.Container(
                             width=10,
                             height=10,
-                            bgcolor=PINK,
+                            bgcolor=MINT,
                             border_radius=ft.BorderRadius.all(10),
                         ),
                         ft.Text(
@@ -1292,7 +1385,7 @@ class BudgetAnimalApp:
                     gradient=ft.LinearGradient(
                         begin=ft.Alignment.CENTER_LEFT,
                         end=ft.Alignment.CENTER_RIGHT,
-                        colors=[PINK, CYAN, LIME],
+                        colors=[MINT, "#3DFFE0", "#C8FFD9"],
                     ),
                 ),
             ],
@@ -1324,7 +1417,7 @@ class BudgetAnimalApp:
 
     def _text_button(self, label: str, on_click) -> ft.TextButton:
         return ft.TextButton(
-            content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=CYAN),
+            content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=MINT),
             on_click=on_click,
         )
 
@@ -1335,7 +1428,7 @@ class BudgetAnimalApp:
             filled=True,
             bgcolor=SURFACE,
             color=TEXT,
-            cursor_color=CYAN,
+            cursor_color=MINT,
             border={
                 ft.ControlState.DEFAULT: ft.OutlineInputBorder(
                     border_radius=radius,
@@ -1343,7 +1436,7 @@ class BudgetAnimalApp:
                 ),
                 ft.ControlState.FOCUSED: ft.OutlineInputBorder(
                     border_radius=radius,
-                    side=ft.BorderSide(width=1.5, color=PINK),
+                    side=ft.BorderSide(width=1.5, color=MINT),
                 ),
             },
             hint_style=ft.TextStyle(color=MUTED, size=15),
@@ -1356,11 +1449,13 @@ class BudgetAnimalApp:
         return ft.NavigationBar(
             selected_index=0,
             bgcolor="#100E18",
-            indicator_color=ft.Colors.with_opacity(0.28, PINK),
+            indicator_color=ft.Colors.with_opacity(0.28, MINT),
             elevation=0,
             label_behavior=ft.NavigationBarLabelBehavior.ALWAYS_SHOW,
             destinations=[
-                ft.NavigationBarDestination(icon=ft.Icons.NIGHTLIFE, label="Home"),
+                ft.NavigationBarDestination(icon=ft.Icons.HOME, label="Home"),
+                ft.NavigationBarDestination(icon=ft.Icons.SAVINGS, label="Plans"),
+                ft.NavigationBarDestination(icon=ft.Icons.CATEGORY, label="Categories"),
                 ft.NavigationBarDestination(icon=ft.Icons.RECEIPT_LONG, label="History"),
                 ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings"),
             ],

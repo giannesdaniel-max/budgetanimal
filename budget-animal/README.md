@@ -104,4 +104,4 @@ budget-animal/
 
 Chip amounts are €5, €10, €15, €20, €30, and €50. The screen is English for now.
 
-Home shows tonight and the month. The bar is green, orange from 80%, and red once the limit is passed. Settings holds the default limits, the hour a night ends, and the categories (name, emoji, color, order). Deleting a category that already has rounds archives it. History can edit a round and move it to another night, including a past one. Tonight's plan, on Home, replaces the default limit for this night only.
+The bottom bar has Home, Plans, Categories, History, and Settings. Home is this month: the total, the month limit (green, orange from 80%, red when it is passed), a breakdown by category, and the tiles you tap to log a round. Plans holds the night limit, the month limit, and tonight's plan. Categories is where you rename, recolor, reorder, and archive them. Settings keeps the hour a night ends. Deleting a category that already has rounds archives it. History can edit a round and move it to another night, including a past one.

@@ -18,9 +18,10 @@ MUTED = "#A79FBE"
 PINK = "#FF2E97"
 CYAN = "#3DFFF3"
 LIME = "#D6FF4A"
+MINT = "#7CFFB2"
 AMBER = "#FFC14D"
 VIOLET = "#C9A6FF"
-INK = "#140810"
+INK = "#10281C"
 OVER = "#FF4D6A"
 
 COLOR_SWATCHES: tuple[str, ...] = (
@@ -35,7 +36,7 @@ COLOR_SWATCHES: tuple[str, ...] = (
 )
 
 LEVEL_COLOR = {
-    LimitLevel.OK: LIME,
+    LimitLevel.OK: MINT,
     LimitLevel.NEAR: AMBER,
     LimitLevel.OVER: OVER,
     LimitLevel.NONE: TEXT,
@@ -45,7 +46,7 @@ LEVEL_COLOR = {
 def nightlife_theme() -> ft.Theme:
     return ft.Theme(
         color_scheme=ft.ColorScheme(
-            primary=PINK,
+            primary=MINT,
             on_primary=INK,
             secondary=CYAN,
             on_secondary=INK,
@@ -60,13 +61,13 @@ def nightlife_theme() -> ft.Theme:
         scaffold_bgcolor=BG,
         navigation_bar_theme=ft.NavigationBarTheme(
             bgcolor="#100E18",
-            indicator_color=ft.Colors.with_opacity(0.28, PINK),
+            indicator_color=ft.Colors.with_opacity(0.28, MINT),
             elevation=0,
-            height=68,
+            height=64,
             label_text_style=ft.TextStyle(
-                size=12,
+                size=10,
                 weight=ft.FontWeight.W_600,
-                letter_spacing=0.3,
+                letter_spacing=0,
             ),
         ),
     )
