@@ -1,12 +1,14 @@
 # Budget Animal
 
-A nightlife spending log for people who would rather be on the dance floor than in a spreadsheet. Euro only. Step 1 is the app shell: a dark neon theme and quick expense entry, saved on this computer.
+A nightlife spending log for people who would rather be on the dance floor than in a spreadsheet. Euro only. The app has a dark neon theme, quick expense entry, night and month limits, categories you can edit, and a night that runs until a time you choose (default 06:00, so a 02:00 drink still counts toward the previous evening).
 
 Drinks stays selected, so a round at a chip price is one tap. Anything else is two: pick a category, then an amount. A note is optional and never blocks the save.
 
 ## Setup
 
-Python 3.10 or newer.
+Python 3.10 or newer. 3.12 is what this was tried on.
+
+macOS or Linux:
 
 ```bash
 cd budget-animal
@@ -15,7 +17,21 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-On Windows, activate the virtual environment with `.venv\Scripts\activate`.
+Windows PowerShell:
+
+```powershell
+cd budget-animal
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+If PowerShell refuses to run the activate script, allow it for this window only and try again:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.venv\Scripts\Activate.ps1
+```
 
 ## Run
 
@@ -65,7 +81,9 @@ Set `XDG_DATA_HOME` to move that directory, or point `BUDGET_ANIMAL_STORE` at an
 BUDGET_ANIMAL_STORE=/tmp/expenses.json flet run
 ```
 
-A phone preview still runs Python on the computer, so the file stays on the computer. Nothing is sent to a server. The storage calls go through `ExpenseRepository` in `budget_animal/repository.py`, which a later Supabase implementation can replace without rewriting the screens.
+A phone preview still runs Python on the computer, so the file stays on the computer. Nothing is sent to a server. The storage calls go through `BudgetRepository` in `budget_animal/repository.py`, which a later Supabase implementation can replace without rewriting the screens.
+
+Opening an older file (version 1, from step 1) rewrites it as version 2. The original five categories are kept, and each round is placed on the night that contains its timestamp, using a 06:00 end.
 
 ## Layout
 
@@ -78,9 +96,12 @@ budget-animal/
     models.py                  # euros as cents, categories
     ledger.py                  # log, total, undo
     repository.py              # storage port and JSON file
-    display.py                 # day grouping and labels
+    limits.py                  # 80% and over
+    display.py                 # night headings
     paths.py                   # where the file lives
   tests/
 ```
 
-Categories are drinks, entry/tickets, taxi/transport, food, and other. Chip amounts are €5, €10, €15, €20, €30, and €50. The screen is English for now.
+Chip amounts are €5, €10, €15, €20, €30, and €50. The screen is English for now.
+
+Home shows tonight and the month. The bar is green, orange from 80%, and red once the limit is passed. Settings holds the default limits, the hour a night ends, and the categories (name, emoji, color, order). Deleting a category that already has rounds archives it. History can edit a round and move it to another night, including a past one. Tonight's plan, on Home, replaces the default limit for this night only.
