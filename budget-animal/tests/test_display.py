@@ -1,21 +1,23 @@
-from datetime import date, datetime, timezone
-
-import pytest
+from datetime import date, datetime, time, timezone
 
 from budget_animal.display import (
-    day_heading,
     format_clock,
-    group_by_local_day,
+    group_by_night,
+    logged_on_this_night,
+    month_label,
+    night_heading,
+    night_possessive,
     rounds_label,
 )
-from budget_animal.models import Category, Expense, new_expense
+from budget_animal.models import Expense, new_expense
 
 
-def _expense(expense_id: str, hour: int, minute: int = 0, *, day: int = 15) -> Expense:
+def _expense(expense_id: str, night: date, hour: int = 22) -> Expense:
     return new_expense(
         amount_cents=1000,
-        category=Category.DRINKS,
-        created_at=datetime(2026, 6, day, hour, minute, tzinfo=timezone.utc),
+        category_id="drinks",
+        created_at=datetime(night.year, night.month, night.day, hour, 0, tzinfo=timezone.utc),
+        night_date=night,
         expense_id=expense_id,
     )
 
@@ -31,27 +33,33 @@ def test_format_clock_uses_the_given_zone():
     assert format_clock(when, tz=timezone.utc) == "23:05"
 
 
-def test_day_heading_is_english_regardless_of_locale():
-    today = date(2026, 6, 15)
-    assert day_heading(today, today=today) == "Today"
-    assert day_heading(date(2026, 6, 14), today=today) == "Yesterday"
-    assert day_heading(date(2026, 6, 13), today=today) == "Sat 13 Jun"
+def test_night_headings_are_english():
+    tonight = date(2026, 6, 15)
+    assert night_heading(tonight, tonight=tonight) == "Tonight"
+    assert night_heading(date(2026, 6, 14), tonight=tonight) == "Last night"
+    assert night_heading(date(2026, 6, 13), tonight=tonight) == "Sat 13 Jun"
+    assert night_possessive(tonight, tonight=tonight) == "tonight's"
+    assert month_label(2026, 12) == "Dec 2026"
 
 
-def test_group_by_local_day_keeps_newest_first_inside_the_day():
-    now = datetime(2026, 6, 15, 23, 40, tzinfo=timezone.utc)
+def test_group_by_night_keeps_newest_first_inside_the_night():
+    tonight = date(2026, 6, 15)
     expenses = [
-        _expense("late", 23, 30),
-        _expense("early", 20, 0),
-        _expense("previous", 22, 0, day=14),
+        _expense("late", tonight, 23),
+        _expense("early", tonight, 20),
+        _expense("previous", date(2026, 6, 14), 22),
     ]
-    groups = group_by_local_day(expenses, now=now)
-    assert [day for day, _items in groups] == [date(2026, 6, 15), date(2026, 6, 14)]
+    groups = group_by_night(expenses)
+    assert [night for night, _items in groups] == [tonight, date(2026, 6, 14)]
     assert [item.id for item in groups[0][1]] == ["late", "early"]
-    assert day_heading(groups[0][0], today=now.date()) == "Today"
-    assert day_heading(groups[1][0], today=now.date()) == "Yesterday"
 
 
-def test_group_by_local_day_requires_an_aware_clock():
-    with pytest.raises(ValueError):
-        group_by_local_day([], now=datetime(2026, 6, 15, 23, 0))
+def test_a_round_moved_to_another_night_is_not_logged_on_that_night():
+    expense = new_expense(
+        amount_cents=1000,
+        category_id="drinks",
+        created_at=datetime(2026, 6, 16, 18, 0, tzinfo=timezone.utc),
+        night_date=date(2026, 6, 13),
+        expense_id="moved",
+    )
+    assert logged_on_this_night(expense, night_end=time(6, 0), tz=timezone.utc) is False

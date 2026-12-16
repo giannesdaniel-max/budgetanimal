@@ -1,14 +1,14 @@
 """Dark neon theme for a night out.
 
 Colors live here so the screens stay consistent when later milestones add
-limits, parties, and groups.
+parties and groups. Category colors themselves are stored with each category.
 """
 
 from __future__ import annotations
 
 import flet as ft
 
-from budget_animal.models import Category
+from budget_animal.limits import LimitLevel
 
 BG = "#07060B"
 SURFACE = "#14121C"
@@ -21,30 +21,24 @@ LIME = "#D6FF4A"
 AMBER = "#FFC14D"
 VIOLET = "#C9A6FF"
 INK = "#140810"
+OVER = "#FF4D6A"
 
-CATEGORY_COLOR: dict[Category, str] = {
-    Category.DRINKS: CYAN,
-    Category.ENTRY: PINK,
-    Category.TAXI: AMBER,
-    Category.FOOD: LIME,
-    Category.OTHER: VIOLET,
-}
+COLOR_SWATCHES: tuple[str, ...] = (
+    CYAN,
+    PINK,
+    AMBER,
+    LIME,
+    VIOLET,
+    "#7AA2FF",
+    "#FF8A3D",
+    OVER,
+)
 
-CATEGORY_ICON: dict[Category, str] = {
-    Category.DRINKS: ft.Icons.LOCAL_BAR,
-    Category.ENTRY: ft.Icons.CONFIRMATION_NUMBER,
-    Category.TAXI: ft.Icons.LOCAL_TAXI,
-    Category.FOOD: ft.Icons.RESTAURANT,
-    Category.OTHER: ft.Icons.BOLT,
-}
-
-# Longer names for tooltips. The tiles themselves stay short enough to tap.
-CATEGORY_HINT: dict[Category, str] = {
-    Category.DRINKS: "Drinks",
-    Category.ENTRY: "Entry / tickets",
-    Category.TAXI: "Taxi / transport",
-    Category.FOOD: "Food",
-    Category.OTHER: "Other",
+LEVEL_COLOR = {
+    LimitLevel.OK: LIME,
+    LimitLevel.NEAR: AMBER,
+    LimitLevel.OVER: OVER,
+    LimitLevel.NONE: TEXT,
 }
 
 

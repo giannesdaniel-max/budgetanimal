@@ -1,85 +1,231 @@
 """Expense domain types.
 
-Money is stored as integer euro cents so totals cannot drift. The UI and the
-future Supabase store both speak this model.
+Money is stored as integer euro cents so totals cannot drift. Categories are
+records the person can edit. A night is the evening a round counts toward,
+not the clock time it was typed in.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from uuid import uuid4
 
 # A single night out can be expensive, but a six-figure typo should not stick.
 MAX_AMOUNT_CENTS = 999_999
+MAX_LIMIT_CENTS = 10_000_000
 MAX_NOTE_LENGTH = 140
+MAX_CATEGORY_NAME = 24
+MAX_EMOJI_LENGTH = 8
+
+# A 02:00 drink counts toward the previous evening when the night ends at 06:00.
+DEFAULT_NIGHT_END = time(6, 0)
 
 _AMOUNT_RE = re.compile(r"\d+(?:\.\d*)?|\.\d+")
-
-
-class Category(str, Enum):
-    """What the money was for. Values are stable storage keys."""
-
-    DRINKS = "drinks"
-    ENTRY = "entry"
-    TAXI = "taxi"
-    FOOD = "food"
-    OTHER = "other"
-
-
-# Grid order on the quick-entry screen.
-CATEGORIES: tuple[Category, ...] = (
-    Category.DRINKS,
-    Category.ENTRY,
-    Category.TAXI,
-    Category.FOOD,
-    Category.OTHER,
-)
-
-CATEGORY_LABELS: dict[Category, str] = {
-    Category.DRINKS: "Drinks",
-    Category.ENTRY: "Entry",
-    Category.TAXI: "Taxi",
-    Category.FOOD: "Food",
-    Category.OTHER: "Other",
-}
+_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}")
+_CLOCK_RE = re.compile(r"(\d{1,2}):(\d{2})")
 
 # One-tap amounts, in whole euros. The common bar, door, and taxi prices.
 QUICK_AMOUNT_EUROS: tuple[int, ...] = (5, 10, 15, 20, 30, 50)
 
 
 class ExpenseError(ValueError):
-    """An expense draft cannot be logged."""
+    """A draft cannot be saved."""
+
+
+@dataclass(frozen=True, slots=True)
+class SpendingCategory:
+    """A category the person can rename, recolor, reorder, or archive."""
+
+    id: str
+    name: str
+    emoji: str
+    color: str
+    position: int
+    archived: bool = False
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "emoji": self.emoji,
+            "color": self.color,
+            "position": self.position,
+            "archived": self.archived,
+        }
+
+
+def default_categories() -> list[SpendingCategory]:
+    """The original five, with stable ids so older expenses still match."""
+
+    return [
+        SpendingCategory("drinks", "Drinks", "🍸", "#3DFFF3", 0),
+        SpendingCategory("entry", "Entry", "🎟️", "#FF2E97", 1),
+        SpendingCategory("taxi", "Taxi", "🚕", "#FFC14D", 2),
+        SpendingCategory("food", "Food", "🍔", "#D6FF4A", 3),
+        SpendingCategory("other", "Other", "⚡", "#C9A6FF", 4),
+    ]
+
+
+def new_category(
+    *,
+    name: str,
+    emoji: str,
+    color: str,
+    position: int,
+    category_id: str | None = None,
+    archived: bool = False,
+) -> SpendingCategory:
+    cleaned = name.strip()
+    if not cleaned or len(cleaned) > MAX_CATEGORY_NAME:
+        raise ExpenseError("Give the category a short name.")
+    icon = emoji.strip()
+    if not icon or len(icon) > MAX_EMOJI_LENGTH:
+        raise ExpenseError("Add an emoji.")
+    if _COLOR_RE.fullmatch(color) is None:
+        raise ExpenseError("Pick a color.")
+    if isinstance(position, bool) or not isinstance(position, int) or position < 0:
+        raise ExpenseError("Category order is invalid.")
+    key = (category_id or str(uuid4())).strip()
+    if not key:
+        raise ExpenseError("Category id is missing.")
+    return SpendingCategory(
+        id=key,
+        name=cleaned,
+        emoji=icon,
+        color=color.upper() if color[0] == "#" else color,
+        position=position,
+        archived=archived,
+    )
+
+
+def category_from_mapping(data: object) -> SpendingCategory:
+    if not isinstance(data, dict):
+        raise ExpenseError("Category entry is not an object.")
+    try:
+        return new_category(
+            name=str(data["name"]) if "name" in data else "",
+            emoji=str(data["emoji"]) if "emoji" in data else "",
+            color=str(data["color"]) if "color" in data else "",
+            position=data["position"],
+            category_id=str(data["id"]) if "id" in data else "",
+            archived=bool(data.get("archived", False)),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ExpenseError("Category entry is incomplete.") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Defaults chosen before the night starts. None means that limit is off."""
+
+    night_limit_cents: int | None
+    month_limit_cents: int | None
+    night_end: time
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "night_limit_cents": self.night_limit_cents,
+            "month_limit_cents": self.month_limit_cents,
+            "night_end": format_clock_of_day(self.night_end),
+        }
+
+
+def default_settings() -> Settings:
+    return Settings(
+        night_limit_cents=None,
+        month_limit_cents=None,
+        night_end=DEFAULT_NIGHT_END,
+    )
+
+
+def settings_from_mapping(data: object) -> Settings:
+    if data is None:
+        return default_settings()
+    if not isinstance(data, dict):
+        raise ExpenseError("Settings are not an object.")
+    return Settings(
+        night_limit_cents=_optional_limit(data.get("night_limit_cents"), "Night limit"),
+        month_limit_cents=_optional_limit(data.get("month_limit_cents"), "Month limit"),
+        night_end=parse_clock(str(data.get("night_end", "06:00"))),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NightPlan:
+    """A limit that replaces the default for one night only."""
+
+    night: date
+    limit_cents: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {"night_date": self.night.isoformat(), "limit_cents": self.limit_cents}
+
+
+def night_plan_from_mapping(data: object) -> NightPlan:
+    if not isinstance(data, dict):
+        raise ExpenseError("Night plan is not an object.")
+    try:
+        night = date.fromisoformat(str(data["night_date"]))
+    except (KeyError, ValueError) as exc:
+        raise ExpenseError("Night plan date is invalid.") from exc
+    limit = _optional_limit(data.get("limit_cents"), "Night plan")
+    if limit is None:
+        raise ExpenseError("Night plan needs an amount.")
+    return NightPlan(night=night, limit_cents=limit)
 
 
 @dataclass(frozen=True, slots=True)
 class Expense:
-    """One logged round. ``created_at`` is always timezone-aware UTC."""
+    """One logged round.
+
+    ``created_at`` is when it was written down, in UTC. ``night_date`` is the
+    evening it counts toward. A 02:00 round can belong to the previous date.
+    """
 
     id: str
     amount_cents: int
-    category: Category
+    category_id: str
     note: str
     created_at: datetime
+    night_date: date
 
     def to_dict(self) -> dict[str, object]:
         return {
             "id": self.id,
             "amount_cents": self.amount_cents,
-            "category": self.category.value,
+            "category_id": self.category_id,
             "note": self.note,
             "created_at": _format_utc(self.created_at),
+            "night_date": self.night_date.isoformat(),
         }
+
+
+def night_date_for(when: datetime, night_end: time, tz: tzinfo) -> date:
+    """Evening a timestamp belongs to.
+
+    Times before ``night_end`` belong to the previous calendar date. 06:00
+    itself belongs to the new date.
+    """
+
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    local = when.astimezone(tz)
+    if local.time() < night_end:
+        return local.date() - timedelta(days=1)
+    return local.date()
 
 
 def new_expense(
     *,
     amount_cents: int,
-    category: Category,
+    category_id: str,
     note: str = "",
     created_at: datetime | None = None,
+    night_date: date | None = None,
+    night_end: time = DEFAULT_NIGHT_END,
+    tz: tzinfo | None = None,
     expense_id: str | None = None,
 ) -> Expense:
     """Build a valid expense or raise :class:`ExpenseError`."""
@@ -90,7 +236,7 @@ def new_expense(
         raise ExpenseError("Amount must be greater than zero.")
     if amount_cents > MAX_AMOUNT_CENTS:
         raise ExpenseError("Amount is too large.")
-    if not isinstance(category, Category):
+    if not isinstance(category_id, str) or not category_id.strip():
         raise ExpenseError("Pick a category.")
 
     cleaned_note = note.strip()
@@ -107,12 +253,18 @@ def new_expense(
     else:
         when = when.astimezone(timezone.utc)
 
+    zone = tz or timezone.utc
+    evening = night_date if night_date is not None else night_date_for(when, night_end, zone)
+    if not isinstance(evening, date):
+        raise ExpenseError("Night date is invalid.")
+
     return Expense(
         id=expense_key,
         amount_cents=amount_cents,
-        category=category,
+        category_id=category_id.strip(),
         note=cleaned_note,
         created_at=when,
+        night_date=evening,
     )
 
 
@@ -124,30 +276,34 @@ def expense_from_mapping(data: object) -> Expense:
 
     raw_id = data.get("id")
     raw_amount = data.get("amount_cents")
-    raw_category = data.get("category")
+    raw_category = data.get("category_id", data.get("category"))
     raw_note = data.get("note", "")
     raw_when = data.get("created_at")
+    raw_night = data.get("night_date")
 
     if not isinstance(raw_id, str) or not raw_id.strip():
         raise ExpenseError("Expense id is missing.")
     if isinstance(raw_amount, bool) or not isinstance(raw_amount, int):
         raise ExpenseError("amount_cents must be an integer number of cents.")
-    if not isinstance(raw_category, str):
+    if not isinstance(raw_category, str) or not raw_category.strip():
         raise ExpenseError("Category is missing.")
-    try:
-        category = Category(raw_category)
-    except ValueError as exc:
-        raise ExpenseError(f"Unknown category {raw_category!r}.") from exc
     if not isinstance(raw_note, str):
         raise ExpenseError("Note must be text.")
     if not isinstance(raw_when, str):
         raise ExpenseError("created_at is missing.")
+    if not isinstance(raw_night, str):
+        raise ExpenseError("night_date is missing.")
+    try:
+        evening = date.fromisoformat(raw_night)
+    except ValueError as exc:
+        raise ExpenseError("night_date is invalid.") from exc
 
     return new_expense(
         amount_cents=raw_amount,
-        category=category,
+        category_id=raw_category,
         note=raw_note,
         created_at=_parse_utc(raw_when),
+        night_date=evening,
         expense_id=raw_id,
     )
 
@@ -159,9 +315,58 @@ def parse_amount_to_cents(raw: str) -> int:
     A comma and a dot are both a decimal mark. At most two decimal places.
     """
 
+    return _parse_money(raw, MAX_AMOUNT_CENTS, empty="Enter an amount.")
+
+
+def parse_limit_to_cents(raw: str) -> int | None:
+    """Parse a limit. A blank field means the limit is off."""
+
+    if raw.strip().replace("€", "").strip() == "":
+        return None
+    return _parse_money(raw, MAX_LIMIT_CENTS, empty="Enter an amount.")
+
+
+def parse_clock(raw: str) -> time:
+    """Parse ``6:00`` or ``06:00`` as a local time of day."""
+
+    match = _CLOCK_RE.fullmatch(raw.strip())
+    if match is None:
+        raise ExpenseError("Use a time like 06:00.")
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    if hour > 23 or minute > 59:
+        raise ExpenseError("Use a time like 06:00.")
+    return time(hour, minute)
+
+
+def parse_iso_date(raw: str) -> date:
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError as exc:
+        raise ExpenseError("Use a date like 2026-12-13.") from exc
+
+
+def format_eur(cents: int) -> str:
+    """Format cents as euros. Whole amounts omit the decimals: ``€10``."""
+
+    if isinstance(cents, bool) or not isinstance(cents, int):
+        raise ExpenseError("Amount must be a whole number of cents.")
+    sign = "-" if cents < 0 else ""
+    cents = abs(cents)
+    euros, remainder = divmod(cents, 100)
+    if remainder == 0:
+        return f"{sign}€{euros}"
+    return f"{sign}€{euros}.{remainder:02d}"
+
+
+def format_clock_of_day(value: time) -> str:
+    return f"{value.hour:02d}:{value.minute:02d}"
+
+
+def _parse_money(raw: str, ceiling: int, *, empty: str) -> int:
     text = raw.strip().replace("€", "").strip()
     if not text:
-        raise ExpenseError("Enter an amount.")
+        raise ExpenseError(empty)
     if any(character.isspace() for character in text):
         raise ExpenseError("Enter an amount like 12.50.")
     if text.count(",") + text.count(".") > 1:
@@ -185,22 +390,19 @@ def parse_amount_to_cents(raw: str) -> int:
     cents = int(whole) * 100 + int(fraction)
     if cents <= 0:
         raise ExpenseError("Amount must be greater than zero.")
-    if cents > MAX_AMOUNT_CENTS:
+    if cents > ceiling:
         raise ExpenseError("Amount is too large.")
     return cents
 
 
-def format_eur(cents: int) -> str:
-    """Format cents as euros. Whole amounts omit the decimals: ``€10``."""
-
-    if isinstance(cents, bool) or not isinstance(cents, int):
-        raise ExpenseError("Amount must be a whole number of cents.")
-    sign = "-" if cents < 0 else ""
-    cents = abs(cents)
-    euros, remainder = divmod(cents, 100)
-    if remainder == 0:
-        return f"{sign}€{euros}"
-    return f"{sign}€{euros}.{remainder:02d}"
+def _optional_limit(value: object, label: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ExpenseError(f"{label} must be a whole number of cents.")
+    if value <= 0 or value > MAX_LIMIT_CENTS:
+        raise ExpenseError(f"{label} is out of range.")
+    return value
 
 
 def _format_utc(when: datetime) -> str:
