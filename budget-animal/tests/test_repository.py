@@ -1,64 +1,108 @@
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 
 import pytest
 
-from budget_animal.models import Category, Expense, new_expense
+from budget_animal.models import new_expense
 from budget_animal.paths import default_store_path
-from budget_animal.repository import (
-    JsonFileExpenseRepository,
-    RepositoryError,
-    read_expense_file,
-)
+from budget_animal.repository import JsonFileBudgetRepository, RepositoryError, read_budget_file
 
 
-def _expense(expense_id: str, hour: int) -> Expense:
+def _expense(expense_id: str, hour: int, night: date | None = None):
+    evening = night or date(2026, 6, 15)
     return new_expense(
         amount_cents=1000,
-        category=Category.DRINKS,
+        category_id="drinks",
         created_at=datetime(2026, 6, 15, hour, 0, tzinfo=timezone.utc),
+        night_date=evening,
         expense_id=expense_id,
     )
 
 
-def test_missing_file_is_an_empty_list_and_is_not_created(tmp_path: Path):
+def test_missing_file_is_the_default_budget_and_is_not_created(tmp_path: Path):
     path = tmp_path / "expenses.json"
 
-    async def scenario() -> None:
-        repo = JsonFileExpenseRepository(path)
-        assert await repo.list_expenses() == []
+    async def scenario() -> list[str]:
+        repo = JsonFileBudgetRepository(path, tz=timezone.utc)
+        categories = [category.id for category in await repo.list_categories()]
+        expenses = await repo.list_expenses()
+        return categories, expenses
 
-    asyncio.run(scenario())
+    categories, expenses = asyncio.run(scenario())
+    assert categories == ["drinks", "entry", "taxi", "food", "other"]
+    assert expenses == []
     assert not path.exists()
 
 
-def test_roundtrip_is_newest_first_and_reloads_from_disk(tmp_path: Path):
+def test_roundtrip_is_newest_night_first_and_reloads(tmp_path: Path):
     path = tmp_path / "nested" / "expenses.json"
-    early = _expense("early", 20)
-    late = _expense("late", 23)
+    early = _expense("early", 20, date(2026, 6, 14))
+    late = _expense("late", 23, date(2026, 6, 15))
 
     async def scenario() -> tuple[list[str], list[str]]:
-        repo = JsonFileExpenseRepository(path)
+        repo = JsonFileBudgetRepository(path, tz=timezone.utc)
         await repo.add_expense(late)
         await repo.add_expense(early)
         first_read = [item.id for item in await repo.list_expenses()]
-        reopened = JsonFileExpenseRepository(path)
+        reopened = JsonFileBudgetRepository(path, tz=timezone.utc)
         second_read = [item.id for item in await reopened.list_expenses()]
         return first_read, second_read
 
     assert asyncio.run(scenario()) == (["late", "early"], ["late", "early"])
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 1
-    assert [item["id"] for item in payload["expenses"]] == ["early", "late"]
+    assert payload["version"] == 2
+    assert [item["id"] for item in payload["categories"]] == [
+        "drinks",
+        "entry",
+        "taxi",
+        "food",
+        "other",
+    ]
+    assert payload["settings"]["night_end"] == "06:00"
     assert not (tmp_path / "nested" / "expenses.json.tmp").exists()
+
+
+def test_version_1_file_migrates_a_two_am_round_onto_the_previous_night(tmp_path: Path):
+    path = tmp_path / "expenses.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "expenses": [
+                    {
+                        "id": "late",
+                        "amount_cents": 500,
+                        "category": "drinks",
+                        "note": "one more",
+                        "created_at": "2026-12-17T02:15:00.000000Z",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def scenario():
+        repo = JsonFileBudgetRepository(path, tz=timezone.utc)
+        expenses = await repo.list_expenses()
+        return expenses
+
+    expenses = asyncio.run(scenario())
+    assert expenses[0].category_id == "drinks"
+    assert expenses[0].night_date == date(2026, 12, 16)
+    assert expenses[0].note == "one more"
+    migrated = json.loads(path.read_text(encoding="utf-8"))
+    assert migrated["version"] == 2
+    assert migrated["expenses"][0]["category_id"] == "drinks"
+    assert migrated["expenses"][0]["night_date"] == "2026-12-16"
 
 
 def test_corrupt_file_is_not_overwritten(tmp_path: Path):
     path = tmp_path / "expenses.json"
     path.write_text("{", encoding="utf-8")
-    repo = JsonFileExpenseRepository(path)
+    repo = JsonFileBudgetRepository(path, tz=timezone.utc)
 
     with pytest.raises(RepositoryError, match="not valid JSON"):
         asyncio.run(repo.list_expenses())
@@ -71,32 +115,43 @@ def test_duplicate_id_is_rejected_and_the_file_stays(tmp_path: Path):
     original = _expense("same", 21)
 
     async def scenario() -> None:
-        repo = JsonFileExpenseRepository(path)
+        repo = JsonFileBudgetRepository(path, tz=timezone.utc)
         await repo.add_expense(original)
         with pytest.raises(RepositoryError, match="already saved"):
             await repo.add_expense(original)
         assert [item.id for item in await repo.list_expenses()] == ["same"]
 
     asyncio.run(scenario())
-    assert len(read_expense_file(path)) == 1
+    assert len(read_budget_file(path, tz=timezone.utc)[0].expenses) == 1
 
 
-def test_delete_missing_id_returns_false(tmp_path: Path):
+def test_update_and_night_plan_roundtrip(tmp_path: Path):
     path = tmp_path / "expenses.json"
+    from budget_animal.models import NightPlan, Settings
 
-    async def scenario() -> bool:
-        repo = JsonFileExpenseRepository(path)
+    async def scenario() -> tuple[int, int | None]:
+        repo = JsonFileBudgetRepository(path, tz=timezone.utc)
         await repo.add_expense(_expense("keep", 21))
-        return await repo.delete_expense("missing")
+        await repo.update_expense(_expense("keep", 21, date(2026, 6, 13)))
+        await repo.save_settings(Settings(night_limit_cents=8000, month_limit_cents=None, night_end=time(5, 30)))
+        await repo.upsert_night_plan(NightPlan(night=date(2026, 6, 15), limit_cents=5000))
+        await repo.upsert_night_plan(NightPlan(night=date(2026, 6, 15), limit_cents=4000))
+        expense = (await repo.list_expenses())[0]
+        plans = await repo.list_night_plans()
+        settings = await repo.get_settings()
+        return expense.night_date, plans[0].limit_cents, settings.night_end
 
-    assert asyncio.run(scenario()) is False
+    night, plan, night_end = asyncio.run(scenario())
+    assert night == date(2026, 6, 13)
+    assert plan == 4000
+    assert night_end == time(5, 30)
 
 
 def test_failed_write_leaves_the_previous_file(tmp_path: Path):
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("leave me alone", encoding="utf-8")
     path = blocker / "expenses.json"
-    repo = JsonFileExpenseRepository(path)
+    repo = JsonFileBudgetRepository(path, tz=timezone.utc)
 
     with pytest.raises(RepositoryError, match="Couldn't save"):
         asyncio.run(repo.add_expense(_expense("nope", 22)))

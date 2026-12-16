@@ -1,15 +1,14 @@
 """Presentation helpers that do not import the UI toolkit.
 
-History groups by calendar day in the timezone of ``now``. Party-night windows
-(18:00 to 06:00) arrive with the limits milestone.
+History groups by night. A night is the evening an expense counts toward.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta, timezone, tzinfo
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 
-from budget_animal.models import Expense
+from budget_animal.models import Expense, format_clock_of_day, night_date_for
 
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _MONTHS = (
@@ -46,39 +45,49 @@ def format_clock(when: datetime, *, tz: tzinfo | None = None) -> str:
     return when.astimezone(tz).strftime("%H:%M")
 
 
-def day_heading(day: date, *, today: date) -> str:
-    if day == today:
-        return "Today"
-    if day == today - timedelta(days=1):
-        return "Yesterday"
-    return f"{_WEEKDAYS[day.weekday()]} {day.day} {_MONTHS[day.month - 1]}"
+def night_heading(night: date, *, tonight: date) -> str:
+    if night == tonight:
+        return "Tonight"
+    if night == tonight - timedelta(days=1):
+        return "Last night"
+    return f"{_WEEKDAYS[night.weekday()]} {night.day} {_MONTHS[night.month - 1]}"
 
 
-def group_by_local_day(
-    expenses: Sequence[Expense],
+def night_possessive(night: date, *, tonight: date) -> str:
+    heading = night_heading(night, tonight=tonight)
+    lowered = heading[0].lower() + heading[1:]
+    return f"{lowered}'s"
+
+
+def month_label(year: int, month: int) -> str:
+    return f"{_MONTHS[month - 1]} {year}"
+
+
+def logged_on_this_night(
+    expense: Expense,
     *,
-    now: datetime,
-) -> list[tuple[date, list[Expense]]]:
-    """Group expenses by calendar date in ``now``'s timezone.
+    night_end: time,
+    tz: tzinfo,
+) -> bool:
+    """False when the round was written down on a different night than it counts for."""
 
-    Input order is preserved inside each day. Pass newest-first expenses to
-    keep each day newest-first.
-    """
+    return night_date_for(expense.created_at, night_end, tz) == expense.night_date
 
-    if now.tzinfo is None:
-        raise ValueError("now must be timezone-aware")
+
+def group_by_night(expenses: Sequence[Expense]) -> list[tuple[date, list[Expense]]]:
+    """Group by ``night_date``. First-seen order is kept, and so is order inside a night."""
 
     groups: list[tuple[date, list[Expense]]] = []
     index: dict[date, list[Expense]] = {}
     for expense in expenses:
-        created = expense.created_at
-        if created.tzinfo is None:
-            created = created.replace(tzinfo=now.tzinfo)
-        day = created.astimezone(now.tzinfo).date()
-        bucket = index.get(day)
+        bucket = index.get(expense.night_date)
         if bucket is None:
             bucket = []
-            index[day] = bucket
-            groups.append((day, bucket))
+            index[expense.night_date] = bucket
+            groups.append((expense.night_date, bucket))
         bucket.append(expense)
     return groups
+
+
+def format_night_end(value: time) -> str:
+    return format_clock_of_day(value)
