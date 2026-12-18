@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from uuid import uuid4
 
+from budget_animal.kinds import DAILY, NIGHT, infer_kind
+
 # A single night out can be expensive, but a six-figure typo should not stick.
 MAX_AMOUNT_CENTS = 999_999
 MAX_LIMIT_CENTS = 10_000_000
@@ -19,7 +21,7 @@ MAX_NOTE_LENGTH = 140
 MAX_CATEGORY_NAME = 24
 MAX_EMOJI_LENGTH = 8
 
-# A 02:00 drink counts toward the previous evening when the night ends at 06:00.
+# Kept only so a version 1 file can be placed on a night when it is opened.
 DEFAULT_NIGHT_END = time(6, 0)
 
 _AMOUNT_RE = re.compile(r"\d+(?:\.\d*)?|\.\d+")
@@ -43,6 +45,7 @@ class SpendingCategory:
     emoji: str
     color: str
     position: int
+    kind: str = NIGHT
     archived: bool = False
 
     def to_dict(self) -> dict[str, object]:
@@ -52,6 +55,7 @@ class SpendingCategory:
             "emoji": self.emoji,
             "color": self.color,
             "position": self.position,
+            "kind": self.kind,
             "archived": self.archived,
         }
 
@@ -60,11 +64,11 @@ def default_categories() -> list[SpendingCategory]:
     """The original five, with stable ids so older expenses still match."""
 
     return [
-        SpendingCategory("drinks", "Drinks", "🍸", "#3DFFF3", 0),
-        SpendingCategory("entry", "Entry", "🎟️", "#FF2E97", 1),
-        SpendingCategory("taxi", "Taxi", "🚕", "#FFC14D", 2),
-        SpendingCategory("food", "Food", "🍔", "#D6FF4A", 3),
-        SpendingCategory("other", "Other", "⚡", "#C9A6FF", 4),
+        SpendingCategory("drinks", "Drinks", "🍸", "#3DFFF3", 0, NIGHT),
+        SpendingCategory("entry", "Entry", "🎟️", "#FF2E97", 1, NIGHT),
+        SpendingCategory("taxi", "Taxi", "🚕", "#FFC14D", 2, NIGHT),
+        SpendingCategory("food", "Food", "🍔", "#D6FF4A", 3, DAILY),
+        SpendingCategory("other", "Other", "⚡", "#C9A6FF", 4, DAILY),
     ]
 
 
@@ -75,6 +79,7 @@ def new_category(
     color: str,
     position: int,
     category_id: str | None = None,
+    kind: str | None = None,
     archived: bool = False,
 ) -> SpendingCategory:
     cleaned = name.strip()
@@ -90,12 +95,16 @@ def new_category(
     key = (category_id or str(uuid4())).strip()
     if not key:
         raise ExpenseError("Category id is missing.")
+    resolved = kind or infer_kind(key, cleaned)
+    if resolved not in {NIGHT, DAILY}:
+        raise ExpenseError("Pick night or daily.")
     return SpendingCategory(
         id=key,
         name=cleaned,
         emoji=icon,
         color=color.upper() if color[0] == "#" else color,
         position=position,
+        kind=resolved,
         archived=archived,
     )
 
@@ -110,6 +119,7 @@ def category_from_mapping(data: object) -> SpendingCategory:
             color=str(data["color"]) if "color" in data else "",
             position=data["position"],
             category_id=str(data["id"]) if "id" in data else "",
+            kind=str(data["kind"]) if data.get("kind") else None,
             archived=bool(data.get("archived", False)),
         )
     except (KeyError, TypeError) as exc:
@@ -118,26 +128,32 @@ def category_from_mapping(data: object) -> SpendingCategory:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """Defaults chosen before the night starts. None means that limit is off."""
+    """Limits and the few switches that are not a category or a round.
+
+    ``night_end`` from older files is ignored. A night is a date the person
+    picks, not an hour the clock crosses.
+    """
 
     night_limit_cents: int | None
     month_limit_cents: int | None
-    night_end: time
+    comment_language: str = "en"
+    notifications_enabled: bool = True
+    counters_enabled: bool = False
+    counters_consented: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
             "night_limit_cents": self.night_limit_cents,
             "month_limit_cents": self.month_limit_cents,
-            "night_end": format_clock_of_day(self.night_end),
+            "comment_language": self.comment_language,
+            "notifications_enabled": self.notifications_enabled,
+            "counters_enabled": self.counters_enabled,
+            "counters_consented": self.counters_consented,
         }
 
 
 def default_settings() -> Settings:
-    return Settings(
-        night_limit_cents=None,
-        month_limit_cents=None,
-        night_end=DEFAULT_NIGHT_END,
-    )
+    return Settings(night_limit_cents=None, month_limit_cents=None)
 
 
 def settings_from_mapping(data: object) -> Settings:
@@ -145,11 +161,103 @@ def settings_from_mapping(data: object) -> Settings:
         return default_settings()
     if not isinstance(data, dict):
         raise ExpenseError("Settings are not an object.")
+    language = str(data.get("comment_language", "en"))
+    if language not in {"en", "el"}:
+        language = "en"
     return Settings(
         night_limit_cents=_optional_limit(data.get("night_limit_cents"), "Night limit"),
         month_limit_cents=_optional_limit(data.get("month_limit_cents"), "Month limit"),
-        night_end=parse_clock(str(data.get("night_end", "06:00"))),
+        comment_language=language,
+        notifications_enabled=bool(data.get("notifications_enabled", True)),
+        counters_enabled=bool(data.get("counters_enabled", False)),
+        counters_consented=bool(data.get("counters_consented", False)),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class CounterType:
+    """An optional +1 the person defined. Off until they consent."""
+
+    id: str
+    name: str
+    emoji: str
+    position: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "emoji": self.emoji,
+            "position": self.position,
+        }
+
+
+def new_counter_type(
+    *,
+    name: str,
+    emoji: str,
+    position: int,
+    counter_id: str | None = None,
+) -> CounterType:
+    cleaned = name.strip()
+    if not cleaned or len(cleaned) > MAX_CATEGORY_NAME:
+        raise ExpenseError("Give the counter a short name.")
+    icon = emoji.strip()
+    if not icon or len(icon) > MAX_EMOJI_LENGTH:
+        raise ExpenseError("Add an emoji.")
+    key = (counter_id or str(uuid4())).strip()
+    if not key:
+        raise ExpenseError("Counter id is missing.")
+    return CounterType(id=key, name=cleaned, emoji=icon, position=position)
+
+
+def counter_type_from_mapping(data: object) -> CounterType:
+    if not isinstance(data, dict):
+        raise ExpenseError("Counter entry is not an object.")
+    try:
+        return new_counter_type(
+            name=str(data.get("name", "")),
+            emoji=str(data.get("emoji", "")),
+            position=data["position"],
+            counter_id=str(data.get("id", "")),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ExpenseError("Counter entry is incomplete.") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class CounterEntry:
+    """How many taps of one counter landed on one night."""
+
+    id: str
+    counter_id: str
+    night: date
+    count: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "counter_id": self.counter_id,
+            "night_date": self.night.isoformat(),
+            "count": self.count,
+        }
+
+
+def counter_entry_from_mapping(data: object) -> CounterEntry:
+    if not isinstance(data, dict):
+        raise ExpenseError("Counter log is not an object.")
+    try:
+        count = data["count"]
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ExpenseError("Counter count is invalid.")
+        return CounterEntry(
+            id=str(data["id"]),
+            counter_id=str(data["counter_id"]),
+            night=date.fromisoformat(str(data["night_date"])),
+            count=count,
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ExpenseError("Counter log is incomplete.") from exc
 
 
 @dataclass(frozen=True, slots=True)

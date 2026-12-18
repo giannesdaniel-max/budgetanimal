@@ -1,6 +1,6 @@
 # Budget Animal
 
-A nightlife spending log for people who would rather be on the dance floor than in a spreadsheet. Euro only. The app has a dark neon theme, quick expense entry, night and month limits, categories you can edit, and a night that runs until a time you choose (default 06:00, so a 02:00 drink still counts toward the previous evening).
+A nightlife spending log for people who would rather be on the dance floor than in a spreadsheet. Euro only. The app has a dark neon theme, quick expense entry, night and month limits, and categories you can mark as a night out or as daily spending.
 
 Drinks stays selected, so a round at a chip price is one tap. Anything else is two: pick a category, then an amount. A note is optional and never blocks the save.
 
@@ -83,7 +83,7 @@ BUDGET_ANIMAL_STORE=/tmp/expenses.json flet run
 
 A phone preview still runs Python on the computer, so the file stays on the computer. Nothing is sent to a server. The storage calls go through `BudgetRepository` in `budget_animal/repository.py`, which a later Supabase implementation can replace without rewriting the screens.
 
-Opening an older file (version 1, from step 1) rewrites it as version 2. The original five categories are kept, and each round is placed on the night that contains its timestamp, using a 06:00 end.
+Opening an older file rewrites it as version 3. A version 1 round is placed on the night that contains its timestamp, using 06:00 only for that migration (02:15 still belongs to the previous evening). New rounds use the date chip instead of an end hour. Built-in nightlife categories (drinks, entry, taxi, and names like shots or club) become Night out. Food, other, and anything else become Daily. You can change the type later.
 
 ## Layout
 
@@ -91,17 +91,50 @@ Opening an older file (version 1, from step 1) rewrites it as version 2. The ori
 budget-animal/
   main.py                      # flet run
   budget_animal/
-    app.py                     # log and history screens
+    app.py                     # screens
     theme.py                   # dark neon colors
-    models.py                  # euros as cents, categories
-    ledger.py                  # log, total, undo
+    models.py                  # euros as cents, categories, counters
+    kinds.py                   # night versus daily, date chip
+    ledger.py                  # log, limits, counters
     repository.py              # storage port and JSON file
     limits.py                  # 80% and over
+    recap.py                   # last-night recap
+    comments.py                # English and Greek lines
+    card.py                    # 9:16 share card
+    reminders.py               # noon-after reminder
     display.py                 # night headings
     paths.py                   # where the file lives
   tests/
 ```
 
-Chip amounts are €5, €10, €15, €20, €30, and €50. The screen is English for now.
+Chip amounts are €5, €10, €15, €20, €30, and €50. The screen is English. Recap comments can be English or Greek.
 
-The bottom bar has Home, Plans, Categories, History, and Settings. Home is this month: the total, the month limit (green, orange from 80%, red when it is passed), a breakdown by category, and the tiles you tap to log a round. Plans holds the night limit, the month limit, and tonight's plan. Categories is where you rename, recolor, reorder, and archive them. Settings keeps the hour a night ends. Deleting a category that already has rounds archives it. History can edit a round and move it to another night, including a past one.
+The bottom bar has Home, Plans, Categories, History, and Settings. Home is this month: the total of every category, the month limit (green, orange from 80%, red when it is passed), a breakdown, and the tiles you tap to log a round. A date chip sits on the entry. Before noon, a night-out category defaults to last night. From noon, it defaults to tonight. A daily category defaults to today. One tap flips that pair. Other date picks a calendar day. Logging stays one or two taps.
+
+Every expense counts toward the month. Only Night out expenses count toward a night, the night limit, the last-night recap, and the share card. A supermarket run never shows up there.
+
+Plans: the night limit is night-out only. The month limit is everything. Tonight's plan replaces the night limit for that night.
+
+Categories: each one is Night out (moon) or Daily (sun), chosen when you create or edit it. Deleting a category that already has rounds archives it.
+
+Settings: language for the recap comment, notifications, privacy and counters, and the data file under Advanced. There is no night-end hour.
+
+## Counters
+
+Counters are off until you turn them on. The consent screen says a count can be health-related, that it stays on this device, and that you can turn it off and delete it. Turning off asks whether to delete the tallies. A counter is a tally you named (beer, cigarette, whatever). One tap adds one for the night on the date chip. There are no streaks and no rewards.
+
+## Last night
+
+Home has Last night recap. It shows night-out spending as percentages, the night limit, counters if they are on, and one rotating comment. The English and Greek lines roast the shape of the night. They do not suggest drinking or smoking more.
+
+Share card builds a 1080×1920 PNG in the dark mint style: date, a title from the category mix, percentages, the comment, and the app name. Amounts are never on the card. Counters appear on it only if you tick Include counters at share time.
+
+On a built iOS or Android app, Share opens the system share sheet (`ft.Share.share_files` with the PNG path). On web and desktop, path sharing is not available: the browser's share gesture is gone by the time Python runs, and the file lives next to the data file. The app saves `cards/<date>.png` beside the JSON store and shows that path. A web download of the bytes is not relied on.
+
+## Morning reminder
+
+When a night gets its first night-out expense, or when the chip says Tonight, a built phone app schedules a local notification for noon the next day (`flet-notifications`). Tapping it opens entry with Last night selected when the payload `budget-animal:last-night` is delivered. This needs a built APK or IPA. `flet run`, `flet run --web`, and desktop do not schedule it; the call is skipped and the rest of the app still works. To try it, `flet build apk` or `flet build ipa`, install that build, log a night-out round, and wait until noon the next day (Android may deliver the inexact alarm a few minutes late).
+
+## Checks
+
+GitHub Actions runs `pytest` and `pip-audit` for `budget-animal/`. Dependabot watches that requirements file.

@@ -1,17 +1,20 @@
 """Budget Animal screens.
 
-Home is this month plus quick entry. Plans holds the limits. Categories is
-where those tiles are edited. History groups rounds by night. Settings keeps
-the hour a night ends.
+Home is this month plus quick entry. A date chip picks tonight, last night,
+today, or another date. Plans holds the night limit (night-out categories
+only) and the month limit (everything). Categories choose night or daily.
+Settings holds language, notifications, privacy, and the data file.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import flet as ft
 
+from budget_animal.card import CounterLine, render_story_card
 from budget_animal.display import (
     format_clock,
     group_by_night,
@@ -21,21 +24,33 @@ from budget_animal.display import (
     night_possessive,
     rounds_label,
 )
+from budget_animal.kinds import (
+    DAILY,
+    NIGHT,
+    alternate_date,
+    chip_label,
+    default_entry_date,
+    last_night_date,
+)
 from budget_animal.ledger import HomeSnapshot, Ledger, LimitWarning, LogResult, Progress
 from budget_animal.limits import LimitCrossing, LimitLevel, bar_fraction
 from budget_animal.models import (
+    DEFAULT_NIGHT_END,
     QUICK_AMOUNT_EUROS,
     Expense,
     ExpenseError,
-    Settings,
     SpendingCategory,
-    format_clock_of_day,
     format_eur,
-    night_date_for,
     parse_amount_to_cents,
-    parse_clock,
     parse_iso_date,
     parse_limit_to_cents,
+)
+from budget_animal.recap import build_recap
+from budget_animal.reminders import (
+    NOTIFICATION_PAYLOAD,
+    can_schedule_on,
+    notification_id,
+    reminder_moment,
 )
 from budget_animal.paths import default_store_path
 from budget_animal.repository import JsonFileBudgetRepository, RepositoryError
@@ -55,7 +70,6 @@ from budget_animal.theme import (
 
 RECENT_LIMIT = 4
 CONTENT_MAX_WIDTH = 480
-NIGHT_END_PRESETS = ("04:00", "05:00", "06:00", "07:00")
 
 
 class BudgetAnimalApp:
@@ -65,6 +79,12 @@ class BudgetAnimalApp:
         self._ledger = Ledger(JsonFileBudgetRepository(self.store_path))
         self.selected_id = "drinks"
         self._entry_night: date | None = None
+        self._entry_kind: str | None = None
+        self._today = date.today()
+        self._share_counters = False
+        self._counter_name = ""
+        self._counter_emoji = ""
+        self._notifications = None
         self._tab = -1
         self._screen = "home"
         self._draft_note = ""
@@ -76,6 +96,7 @@ class BudgetAnimalApp:
         self._limit_night_draft = ""
         self._limit_month_draft = ""
         self._form_color = COLOR_SWATCHES[0]
+        self._form_kind = NIGHT
         self._form_return_tab = 2
         self._editing: Expense | None = None
         self._edit_night: date | None = None
@@ -98,6 +119,9 @@ class BudgetAnimalApp:
             self._show_storage_error(str(exc))
             return
 
+        self._prepare_notifications()
+        if self._launch_wants_last_night():
+            await self._select_last_night()
         self._nav = self._build_nav()
         self.page.navigation_bar = self._nav
         self._body = ft.Column(
@@ -180,6 +204,11 @@ class BudgetAnimalApp:
             self.selected_id = active[0].id
         selected = next((category for category in active if category.id == self.selected_id), None)
         accent = selected.color if selected is not None else MINT
+        self._sync_entry_date(selected.kind if selected is not None else NIGHT)
+        settings = await self._ledger.settings()
+        self._counter_cache = []
+        if settings.counters_enabled and self._entry_kind == NIGHT and self._entry_night is not None:
+            self._counter_cache = await self._ledger.counters_for(self._entry_night)
         expenses = await self._ledger.expenses()
         self._error = ft.Text("", size=13, color=OVER, visible=False)
         self._amount_field = self._field(
@@ -242,7 +271,9 @@ class BudgetAnimalApp:
                         controls=[self._amount_field, add_button],
                     ),
                     self._note_field,
-                    self._night_row(home),
+                    self._date_chip(selected.kind if selected is not None else NIGHT),
+                    self._counter_row(settings),
+                    self._text_button("Last night recap", self._open_recap),
                     self._error,
                 ]
             )
@@ -256,7 +287,6 @@ class BudgetAnimalApp:
         self._note_field = None
         await self._remember_categories()
         expenses = await self._ledger.expenses()
-        settings = await self._ledger.settings()
         home = await self._ledger.home()
         controls: list[ft.Control] = [
             self._wordmark(),
@@ -277,7 +307,7 @@ class BudgetAnimalApp:
                     )
                 )
                 controls.extend(
-                    self._expense_row(item, editable=True, night_end=settings.night_end)
+                    self._expense_row(item, editable=True, night_end=DEFAULT_NIGHT_END)
                     for item in items
                 )
         assert self._body is not None
@@ -295,13 +325,20 @@ class BudgetAnimalApp:
             self._wordmark(),
             self._progress_line("Tonight", home.night),
             ft.Text(
-                "Tonight's plan replaces the night limit for this night only.",
+                "The night limit counts night-out categories only. "
+                "Tonight's plan replaces it for this night.",
                 size=13,
                 color=MUTED,
             ),
             self._plan_row(home),
             self._kicker("Defaults"),
-            ft.Text("Leave a field empty to turn that limit off.", size=13, color=MUTED),
+            ft.Text(
+                "The night limit is night-out only. The month limit counts every category. "
+                "Leave a field empty to turn that limit off.",
+                size=13,
+                color=MUTED,
+            ),
+            ft.Text("Night limit", size=13, color=TEXT),
             self._field(
                 "Night limit",
                 value=self._seed_limit_draft("night", settings.night_limit_cents),
@@ -309,6 +346,7 @@ class BudgetAnimalApp:
                 on_change=self._remember_night_limit,
                 on_blur=self._remember_night_limit,
             ),
+            ft.Text("Month limit", size=13, color=TEXT),
             self._field(
                 "Month limit",
                 value=self._seed_limit_draft("month", settings.month_limit_cents),
@@ -351,27 +389,56 @@ class BudgetAnimalApp:
         settings = await self._ledger.settings()
         controls: list[ft.Control] = [
             self._wordmark(),
-            self._kicker("Night ends"),
+            self._kicker("Language"),
             ft.Text(
-                "A round before this time counts toward the previous evening. "
-                "Rounds already logged keep the night you gave them.",
+                "The recap comment uses this. The rest of the app stays English for now.",
                 size=13,
                 color=MUTED,
             ),
             ft.Row(
-                wrap=True,
                 spacing=8,
-                run_spacing=8,
                 controls=[
                     self._choice_chip(
-                        label,
-                        selected=format_clock_of_day(settings.night_end) == label,
-                        on_click=self._bind_night_end(label),
-                    )
-                    for label in NIGHT_END_PRESETS
+                        "English",
+                        selected=settings.comment_language != "el",
+                        on_click=self._set_language("en"),
+                    ),
+                    self._choice_chip(
+                        "Ελληνικά",
+                        selected=settings.comment_language == "el",
+                        on_click=self._set_language("el"),
+                    ),
                 ],
             ),
-            self._kicker("On this computer"),
+            self._kicker("Notifications"),
+            ft.Text(
+                "A built phone app can remind you around noon the day after a night. "
+                "This preview cannot schedule one.",
+                size=13,
+                color=MUTED,
+            ),
+            ft.Row(
+                spacing=8,
+                controls=[
+                    self._choice_chip(
+                        "On",
+                        selected=settings.notifications_enabled,
+                        on_click=self._set_notifications(True),
+                    ),
+                    self._choice_chip(
+                        "Off",
+                        selected=not settings.notifications_enabled,
+                        on_click=self._set_notifications(False),
+                    ),
+                ],
+            ),
+            self._kicker("Privacy & data"),
+            ft.Text(self._privacy_copy(settings), size=13, color=MUTED),
+            self._text_button(
+                "Counters" if settings.counters_enabled else "Turn on counters",
+                self._open_counters,
+            ),
+            self._kicker("Advanced"),
             self._store_caption(),
         ]
         assert self._body is not None
@@ -426,6 +493,8 @@ class BudgetAnimalApp:
         else:
             self._category_id_for_form = category.id
             self._form_color = category.color
+        if category is not None:
+            self._form_kind = category.kind
         self._form_name = self._field("Name", value="" if category is None else category.name)
         self._form_emoji = self._field("Emoji", value="" if category is None else category.emoji)
         assert self._body is not None
@@ -433,6 +502,28 @@ class BudgetAnimalApp:
             self._kicker("New category" if category is None else "Edit category"),
             self._form_name,
             self._form_emoji,
+            self._kicker("Type"),
+            ft.Row(
+                spacing=8,
+                wrap=True,
+                controls=[
+                    self._choice_chip(
+                        "🌙  Night out",
+                        selected=self._form_kind == NIGHT,
+                        on_click=self._set_form_kind(NIGHT),
+                    ),
+                    self._choice_chip(
+                        "☀️  Daily",
+                        selected=self._form_kind == DAILY,
+                        on_click=self._set_form_kind(DAILY),
+                    ),
+                ],
+            ),
+            ft.Text(
+                "Night out counts toward a night. Daily counts toward the month only.",
+                size=12,
+                color=MUTED,
+            ),
             self._kicker("Color"),
             ft.Row(
                 wrap=True,
@@ -480,6 +571,9 @@ class BudgetAnimalApp:
     def _bind_category(self, category_id: str):
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
             self._capture_draft()
+            category = self._categories.get(category_id)
+            if category is not None and category.kind != self._entry_kind:
+                self._entry_night = None
             self.selected_id = category_id
             await self._show_home()
             self.page.update()
@@ -525,6 +619,7 @@ class BudgetAnimalApp:
         self._draft_note = ""
         self._draft_amount = ""
         saved = result.expense
+        await self._schedule_after_night_log(saved)
         await self._show_home()
         self.page.update()
         self._toast(self._logged_message(result), undo=self._undo_add(saved))
@@ -575,6 +670,14 @@ class BudgetAnimalApp:
                 await self._show_history()
             else:
                 await self._show_editor(fresh)
+        elif self._screen == "recap":
+            await self._show_recap()
+        elif self._screen == "consent":
+            await self._show_consent()
+        elif self._screen == "counters":
+            await self._show_counters()
+        elif self._screen == "counters-off":
+            await self._show_counters_off()
         else:
             await self._open_tab(self._tab if self._tab >= 0 else 0)
 
@@ -641,9 +744,8 @@ class BudgetAnimalApp:
         raw = self._night_field.value if self._night_field is not None else ""
         try:
             chosen = parse_iso_date(raw or "")
-            home = await self._ledger.home()
-            if chosen > home.tonight:
-                raise ExpenseError("That night hasn't started.")
+            if chosen > self._today:
+                raise ExpenseError("That date hasn't started.")
         except ExpenseError as exc:
             self._set_error(str(exc))
             self.page.update()
@@ -654,27 +756,28 @@ class BudgetAnimalApp:
         await self._show_home()
         self.page.update()
 
-    def _bind_night_end(self, label: str):
+    def _set_language(self, language: str):
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
-            await self._save_night_end(label)
+            await self._patch_settings(comment_language=language)
+            await self._show_settings()
+            self.page.update()
 
         return _on_click
 
-    async def _save_night_end(self, label: str) -> None:
+    def _set_notifications(self, enabled: bool):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            await self._patch_settings(notifications_enabled=enabled)
+            await self._show_settings()
+            self.page.update()
+
+        return _on_click
+
+    async def _patch_settings(self, **changes: object) -> None:
         try:
             current = await self._ledger.settings()
-            await self._ledger.save_settings(
-                Settings(
-                    night_limit_cents=current.night_limit_cents,
-                    month_limit_cents=current.month_limit_cents,
-                    night_end=parse_clock(label),
-                )
-            )
+            await self._ledger.save_settings(replace(current, **changes))
         except (ExpenseError, RepositoryError) as exc:
             self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that.")
-            return
-        await self._show_settings()
-        self.page.update()
 
     def _seed_limit_draft(self, which: str, cents: int | None) -> str:
         text = "" if cents is None else _amount_text(cents)
@@ -700,10 +803,10 @@ class BudgetAnimalApp:
             month_limit = parse_limit_to_cents(month_raw)
             current = await self._ledger.settings()
             await self._ledger.save_settings(
-                Settings(
+                replace(
+                    current,
                     night_limit_cents=night_limit,
                     month_limit_cents=month_limit,
-                    night_end=current.night_end,
                 )
             )
         except ExpenseError as exc:
@@ -762,6 +865,7 @@ class BudgetAnimalApp:
         except RepositoryError:
             self._toast("Couldn't save that round.")
             return
+        await self._schedule_after_night_log(result.expense)
         await self._show_history()
         self.page.update()
         self._toast(self._logged_message(result, verb="updated"))
@@ -794,6 +898,7 @@ class BudgetAnimalApp:
     async def _open_new_category(self, _event: ft.Event[ft.Control]) -> None:
         self._form_return_tab = 2
         self._form_color = COLOR_SWATCHES[0]
+        self._form_kind = NIGHT
         await self._show_category_form(None)
         self.page.update()
 
@@ -801,6 +906,7 @@ class BudgetAnimalApp:
         self._capture_draft()
         self._form_return_tab = 0
         self._form_color = COLOR_SWATCHES[0]
+        self._form_kind = NIGHT
         await self._show_category_form(None)
         self.page.update()
 
@@ -821,13 +927,19 @@ class BudgetAnimalApp:
         emoji = self._form_emoji.value or ""
         try:
             if self._category_id_for_form is None:
-                await self._ledger.add_category(name=name, emoji=emoji, color=self._form_color)
+                await self._ledger.add_category(
+                    name=name,
+                    emoji=emoji,
+                    color=self._form_color,
+                    kind=self._form_kind,
+                )
             else:
                 await self._ledger.update_category(
                     self._category_id_for_form,
                     name=name,
                     emoji=emoji,
                     color=self._form_color,
+                    kind=self._form_kind,
                 )
         except ExpenseError as exc:
             self._toast(str(exc))
@@ -850,6 +962,7 @@ class BudgetAnimalApp:
                     emoji=self._form_emoji.value or draft.emoji,
                     color=color,
                     position=draft.position,
+                    kind=self._form_kind,
                     archived=draft.archived,
                 )
             elif (self._form_name.value or "") or (self._form_emoji.value or ""):
@@ -859,6 +972,7 @@ class BudgetAnimalApp:
                     emoji=self._form_emoji.value or "",
                     color=color,
                     position=0,
+                    kind=self._form_kind,
                 )
             await self._show_category_form(draft if self._category_id_for_form else None)
             if self._category_id_for_form is None and draft is not None:
@@ -997,34 +1111,46 @@ class BudgetAnimalApp:
             )
         return ft.Column(spacing=8, controls=controls)
 
-    def _night_row(self, home: HomeSnapshot) -> ft.Control:
-        target = self._entry_night or home.tonight
+    def _sync_entry_date(self, kind: str) -> None:
+        now = datetime.now(timezone.utc)
+        zone = datetime.now().astimezone().tzinfo or timezone.utc
+        self._today = now.astimezone(zone).date()
+        if self._entry_night is None or self._entry_kind != kind:
+            self._entry_night = default_entry_date(kind, now, zone)
+            self._entry_kind = kind
+
+    def _date_chip(self, kind: str) -> ft.Control:
+        chosen = self._entry_night or self._today
+        label = chip_label(kind, chosen, self._today)
+        note = (
+            "Night out · counts toward the night"
+            if kind == NIGHT
+            else "Daily · counts toward the month only"
+        )
         controls: list[ft.Control] = [
             ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                spacing=8,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Text(
-                        f"Counts for {night_heading(target, tonight=home.tonight)}",
-                        size=14,
-                        color=TEXT,
+                    ft.Container(
+                        padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+                        border_radius=ft.BorderRadius.all(16),
+                        bgcolor=ft.Colors.with_opacity(0.16, MINT),
+                        border=ft.Border.all(1, MINT),
+                        ink=True,
+                        on_click=self._flip_date,
+                        content=ft.Text(label, size=14, weight=ft.FontWeight.W_700, color=TEXT),
                     ),
-                    self._text_button("Change", self._toggle_night),
+                    self._text_button("Other date", self._toggle_night),
                 ],
-            )
+            ),
+            ft.Text(note, size=12, color=MUTED),
         ]
         if self._night_open:
-            last_night = home.tonight - timedelta(days=1)
-            self._night_field = self._field("2026-12-13", value=self._night_draft, on_submit=self._apply_night_text)
-            controls.append(
-                ft.Row(
-                    spacing=8,
-                    wrap=True,
-                    controls=[
-                        self._text_button("Tonight", self._set_entry_night(None)),
-                        self._text_button("Last night", self._set_entry_night(last_night)),
-                    ],
-                )
+            self._night_field = self._field(
+                "2026-12-13",
+                value=self._night_draft or chosen.isoformat(),
+                on_submit=self._apply_night_text,
             )
             controls.append(
                 ft.Row(
@@ -1032,7 +1158,439 @@ class BudgetAnimalApp:
                     controls=[self._night_field, self._text_button("Use date", self._apply_night_text)],
                 )
             )
-        return ft.Column(spacing=8, controls=controls)
+        return ft.Column(spacing=6, controls=controls)
+
+    def _counter_row(self, settings) -> ft.Control:
+        if not settings.counters_enabled or self._entry_kind != NIGHT:
+            return ft.Container()
+        night = self._entry_night or self._today
+        # Filled after the await in _show_home via the cached types.
+        types = getattr(self, "_counter_cache", [])
+        chips = [
+            ft.Container(
+                padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                border_radius=ft.BorderRadius.all(16),
+                bgcolor=SURFACE,
+                border=ft.Border.all(1, LINE),
+                ink=True,
+                on_click=self._bump(item.id, night),
+                content=ft.Text(f"{item.emoji}  {item.name}  ×{count}  +1", size=13, color=TEXT),
+            )
+            for item, count in types
+        ]
+        if not chips:
+            chips.append(ft.Text("No counters yet.", size=13, color=MUTED))
+        return ft.Column(
+            spacing=8,
+            controls=[
+                self._kicker("Counters"),
+                ft.Row(wrap=True, spacing=8, run_spacing=8, controls=chips),
+            ],
+        )
+
+    async def _flip_date(self, _event: ft.Event[ft.Container]) -> None:
+        self._capture_draft()
+        kind = self._entry_kind or NIGHT
+        chosen = self._entry_night or self._today
+        self._entry_night = alternate_date(kind, chosen, self._today)
+        self._entry_kind = kind
+        await self._show_home()
+        self.page.update()
+
+    def _set_form_kind(self, kind: str):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            name = self._form_name.value or ""
+            emoji = self._form_emoji.value or ""
+            self._form_kind = kind
+            current = self._categories.get(self._category_id_for_form or "")
+            if current is None:
+                await self._show_category_form(None)
+                self._form_name.value = name
+                self._form_emoji.value = emoji
+            else:
+                await self._show_category_form(
+                    replace(current, name=name or current.name, emoji=emoji or current.emoji, kind=kind, color=self._form_color)
+                )
+            self.page.update()
+
+        return _on_click
+
+    def _bump(self, counter_id: str, night: date):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            try:
+                await self._ledger.bump_counter(counter_id, night)
+            except (ExpenseError, RepositoryError) as exc:
+                self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that count.")
+                return
+            await self._show_home()
+            self.page.update()
+
+        return _on_click
+
+    async def _open_recap(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._capture_draft()
+        await self._show_recap()
+        self.page.update()
+
+    async def _show_recap(self) -> None:
+        self._screen = "recap"
+        zone = datetime.now().astimezone().tzinfo or timezone.utc
+        night = last_night_date(datetime.now(timezone.utc), zone)
+        settings = await self._ledger.settings()
+        categories = await self._remember_categories()
+        expenses = await self._ledger.expenses()
+        progress = await self._ledger.night_progress(night)
+        recap = build_recap(
+            expenses=expenses,
+            categories=categories,
+            night=night,
+            limit_cents=progress.limit_cents,
+            language=settings.comment_language,
+        )
+        self._recap = recap
+        rows: list[ft.Control] = []
+        if not recap.slices:
+            rows.append(ft.Text("No night-out spending on that date.", size=14, color=MUTED))
+        for item in recap.slices:
+            rows.append(
+                ft.Row(
+                    controls=[
+                        ft.Text(f"{item.emoji}  {item.name}", expand=True, color=TEXT),
+                        ft.Text(f"{item.percent}%", color=item.color, weight=ft.FontWeight.W_700),
+                    ]
+                )
+            )
+        if progress.limit_cents is None:
+            versus = f"Night out {format_eur(recap.total_cents)} · no night limit"
+        else:
+            versus = (
+                f"Night out {format_eur(recap.total_cents)} / {format_eur(progress.limit_cents)}"
+            )
+        counter_lines: list[ft.Control] = []
+        if settings.counters_enabled:
+            tallies = await self._ledger.counters_for(night)
+            if tallies:
+                counter_lines.append(self._kicker("Counters"))
+                counter_lines.extend(
+                    ft.Text(f"{item.emoji}  {item.name}  ×{count}", size=14, color=TEXT)
+                    for item, count in tallies
+                    if count
+                )
+                if len(counter_lines) == 1:
+                    counter_lines.append(ft.Text("Nothing counted.", size=13, color=MUTED))
+        title = recap.title_el if settings.comment_language == "el" else recap.title_en
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker("Last night"),
+            ft.Text(night.isoformat(), size=13, color=MUTED),
+            ft.Text(title, size=28, weight=ft.FontWeight.W_700, color=TEXT),
+            ft.Text(versus, size=14, color=LEVEL_COLOR[progress.level]),
+            *rows,
+            ft.Text(recap.comment, size=16, color=TEXT),
+            *counter_lines,
+            self._kicker("Share card"),
+            ft.Text(
+                "The card has no amounts. On a phone, Share opens the system sheet. "
+                "On web and desktop the picture is saved and the path is shown.",
+                size=12,
+                color=MUTED,
+            ),
+            self._choice_chip(
+                "Include counters on the card",
+                selected=self._share_counters,
+                on_click=self._toggle_share_counters,
+            ),
+            self._text_button("Share card", self._share_card),
+            self._text_button("Back", self._back_home),
+        ]
+
+    async def _toggle_share_counters(self, _event: ft.Event[ft.Container]) -> None:
+        self._share_counters = not self._share_counters
+        await self._show_recap()
+        self.page.update()
+
+    async def _share_card(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        recap = getattr(self, "_recap", None)
+        if recap is None:
+            return
+        settings = await self._ledger.settings()
+        counters: tuple[CounterLine, ...] = ()
+        if self._share_counters and settings.counters_enabled:
+            counters = tuple(
+                CounterLine(item.emoji, item.name, count)
+                for item, count in await self._ledger.counters_for(recap.night)
+                if count
+            )
+        path = self.store_path.parent / "cards" / f"{recap.night.isoformat()}.png"
+        try:
+            render_story_card(
+                recap,
+                path,
+                language=settings.comment_language,
+                counters=counters,
+            )
+        except (OSError, ValueError) as exc:
+            self._toast(str(exc))
+            return
+        shared = await self._try_share(path)
+        if shared:
+            self._toast("Share sheet opened.")
+        else:
+            self._toast(f"Saved the card to {path}")
+
+    async def _try_share(self, path: Path) -> bool:
+        if self._is_web() or not can_schedule_on(self._platform_name(), web=False):
+            return False
+        try:
+            share = ft.Share()
+            await share.share_files(
+                [ft.ShareFile.from_path(str(path), name=path.name)],
+                title="Budget Animal",
+            )
+        except Exception:
+            return False
+        return True
+
+    async def _back_home(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._show_home()
+        self.page.update()
+
+    async def _open_counters(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        settings = await self._ledger.settings()
+        if not settings.counters_consented:
+            await self._show_consent()
+        elif not settings.counters_enabled:
+            try:
+                await self._ledger.set_counters_enabled(True)
+            except (ExpenseError, RepositoryError) as exc:
+                self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that.")
+                return
+            await self._show_counters()
+        else:
+            await self._show_counters()
+        self.page.update()
+
+    async def _show_consent(self) -> None:
+        self._screen = "consent"
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker("Counters"),
+            ft.Text("Before you turn this on", size=22, weight=ft.FontWeight.W_700, color=TEXT),
+            ft.Text(
+                "Counters are optional and off until you say yes. A count can be a drink, "
+                "a cigarette, or anything else you type. That can be health-related data. "
+                "It stays on this device for now. You can turn counters off later, and you "
+                "can delete the tallies. Nothing here rewards drinking or smoking more.",
+                size=15,
+                color=TEXT,
+            ),
+            self._text_button("I understand, turn them on", self._accept_counters),
+            self._text_button("Not now", self._back_settings),
+        ]
+
+    async def _accept_counters(self, _event: ft.Event[ft.Control]) -> None:
+        try:
+            await self._ledger.consent_counters()
+        except RepositoryError:
+            self._toast("Couldn't save that.")
+            return
+        await self._show_counters()
+        self.page.update()
+
+    async def _show_counters(self) -> None:
+        self._screen = "counters"
+        types = await self._ledger.list_counter_types()
+        rows: list[ft.Control] = [
+            self._wordmark(),
+            self._kicker("Counters"),
+            ft.Text(
+                "One tap on Home adds one, for the night on the date chip. "
+                "This is a tally, not a score.",
+                size=13,
+                color=MUTED,
+            ),
+        ]
+        if not types:
+            rows.append(ft.Text("None yet. Add beer, a cigarette, or leave it empty.", size=14, color=MUTED))
+        for item in types:
+            rows.append(
+                ft.Row(
+                    controls=[
+                        ft.Text(f"{item.emoji}  {item.name}", expand=True, color=TEXT),
+                        self._text_button("Remove", self._remove_counter(item.id)),
+                    ]
+                )
+            )
+        self._counter_name_field = self._field("Name", value=self._counter_name)
+        self._counter_emoji_field = self._field("Emoji", value=self._counter_emoji)
+        rows.extend(
+            [
+                self._counter_name_field,
+                self._counter_emoji_field,
+                self._text_button("Add counter", self._add_counter),
+                self._text_button("Turn counters off", self._show_counters_off_click),
+                self._text_button("Back", self._back_settings),
+            ]
+        )
+        assert self._body is not None
+        self._body.controls = rows
+
+    async def _show_counters_off_click(self, _event: ft.Event[ft.Control]) -> None:
+        await self._show_counters_off()
+        self.page.update()
+
+    async def _show_counters_off(self) -> None:
+        self._screen = "counters-off"
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker("Counters"),
+            ft.Text("Turn counters off?", size=22, weight=ft.FontWeight.W_700, color=TEXT),
+            ft.Text(
+                "New taps stop. You can delete the tallies too, or keep them on this device "
+                "until you delete them later.",
+                size=14,
+                color=MUTED,
+            ),
+            self._text_button("Turn off and delete", self._disable_counters(True)),
+            self._text_button("Turn off, keep data", self._disable_counters(False)),
+            self._text_button("Cancel", self._back_settings),
+        ]
+
+    def _disable_counters(self, delete_data: bool):
+        async def _on_click(_event: ft.Event[ft.Control]) -> None:
+            try:
+                await self._ledger.set_counters_enabled(False, delete_data=delete_data)
+            except (ExpenseError, RepositoryError) as exc:
+                self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that.")
+                return
+            await self._show_settings()
+            self.page.update()
+
+        return _on_click
+
+    def _remove_counter(self, counter_id: str):
+        async def _on_click(_event: ft.Event[ft.Control]) -> None:
+            try:
+                await self._ledger.remove_counter_type(counter_id)
+            except RepositoryError:
+                self._toast("Couldn't remove that.")
+                return
+            await self._show_counters()
+            self.page.update()
+
+        return _on_click
+
+    async def _add_counter(self, _event: ft.Event[ft.Control]) -> None:
+        name = self._counter_name_field.value or ""
+        emoji = self._counter_emoji_field.value or ""
+        self._counter_name = ""
+        self._counter_emoji = ""
+        try:
+            await self._ledger.add_counter_type(name=name, emoji=emoji)
+        except ExpenseError as exc:
+            self._counter_name = name
+            self._counter_emoji = emoji
+            self._toast(str(exc))
+            return
+        except RepositoryError:
+            self._toast("Couldn't save that counter.")
+            return
+        await self._show_counters()
+        self.page.update()
+
+    async def _back_settings(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._show_settings()
+        self.page.update()
+
+    def _privacy_copy(self, settings) -> str:
+        if settings.counters_enabled:
+            return (
+                "Counters are on. Tallies stay on this device. "
+                "Turning them off can delete them."
+            )
+        if settings.counters_consented:
+            return "Counters are off. Saved tallies stay on this device until you delete them."
+        return (
+            "Expenses stay on this device. Counters are off. "
+            "Turning them on asks first, because a count can be health-related."
+        )
+
+    def _prepare_notifications(self) -> None:
+        if not can_schedule_on(self._platform_name(), web=self._is_web()):
+            self._notifications = None
+            return
+        try:
+            from flet_notifications import Notifications
+        except Exception:
+            self._notifications = None
+            return
+        self._notifications = Notifications(on_tap=self._on_notification)
+
+    async def _on_notification(self, event) -> None:
+        payload = getattr(event, "payload", "") or ""
+        if payload != NOTIFICATION_PAYLOAD:
+            return
+        await self._select_last_night()
+        await self._show_home()
+        self.page.update()
+
+    def _launch_wants_last_night(self) -> bool:
+        route = str(getattr(self.page, "route", "") or "")
+        query = getattr(self.page, "query", None)
+        blob = f"{route} {query}".lower()
+        return "last-night" in blob or NOTIFICATION_PAYLOAD in blob
+
+    async def _select_last_night(self) -> None:
+        categories = await self._ledger.active_categories()
+        night = next((item for item in categories if item.kind == NIGHT), None)
+        if night is not None:
+            self.selected_id = night.id
+        zone = datetime.now().astimezone().tzinfo or timezone.utc
+        self._entry_kind = NIGHT
+        self._entry_night = last_night_date(datetime.now(timezone.utc), zone)
+
+    async def _schedule_after_night_log(self, expense: Expense) -> None:
+        category = self._categories.get(expense.category_id)
+        if category is None or category.kind != NIGHT:
+            return
+        progress = await self._ledger.night_progress(expense.night_date)
+        first = progress.spent_cents == expense.amount_cents
+        tonight = chip_label(NIGHT, expense.night_date, self._today) == "Tonight"
+        if not first and not tonight:
+            return
+        await self._schedule_reminder(expense.night_date)
+
+    async def _schedule_reminder(self, night: date) -> None:
+        settings = await self._ledger.settings()
+        if not settings.notifications_enabled:
+            return
+        notes = self._notifications
+        if notes is None or not can_schedule_on(self._platform_name(), web=self._is_web()):
+            return
+        zone = datetime.now().astimezone().tzinfo or timezone.utc
+        moment = reminder_moment(night, datetime.now(timezone.utc), zone)
+        if moment is None:
+            return
+        try:
+            await notes.schedule(
+                id=notification_id(night),
+                title="Budget Animal",
+                body="Last night is ready when you are.",
+                when=moment,
+                payload=NOTIFICATION_PAYLOAD,
+            )
+        except Exception:
+            return
+
+    def _platform_name(self) -> str:
+        platform = getattr(self.page, "platform", None)
+        return str(getattr(platform, "value", None) or getattr(platform, "name", None) or platform or "")
+
+    def _is_web(self) -> bool:
+        return bool(getattr(self.page, "web", False))
 
     def _month_card(
         self,
@@ -1261,6 +1819,7 @@ class BudgetAnimalApp:
                 controls=[
                     ft.Text(category.emoji, size=20),
                     ft.Text(category.name, expand=True, color=TEXT, weight=ft.FontWeight.W_600),
+                    ft.Text("🌙" if category.kind == NIGHT else "☀️", size=16),
                     ft.IconButton(
                         icon=ft.Icons.KEYBOARD_ARROW_UP,
                         icon_color=MUTED if index == 0 else TEXT,

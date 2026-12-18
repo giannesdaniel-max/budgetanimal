@@ -21,7 +21,7 @@ def test_log_splits_nights_and_a_plan_overrides_the_default():
     async def scenario() -> None:
         ledger = _ledger()
         await ledger.save_settings(
-            Settings(night_limit_cents=5000, month_limit_cents=10_000, night_end=time(6, 0))
+            Settings(night_limit_cents=5000, month_limit_cents=10_000)
         )
         moment = datetime(2026, 12, 17, 1, 0, tzinfo=timezone.utc)
         await ledger.set_night_plan(date(2026, 12, 16), "20")
@@ -73,7 +73,7 @@ def test_editing_moves_a_round_to_another_night():
         ledger = _ledger()
         moment = datetime(2026, 6, 15, 22, 0, tzinfo=timezone.utc)
         await ledger.log(
-            category_id="food",
+            category_id="drinks",
             amount_cents=1500,
             created_at=moment,
             now=moment,
@@ -81,7 +81,7 @@ def test_editing_moves_a_round_to_another_night():
         )
         moved = await ledger.update(
             "meal",
-            category_id="food",
+            category_id="drinks",
             amount_cents=1800,
             note="late table",
             night_date=date(2026, 6, 14),
@@ -158,7 +158,7 @@ def test_near_limit_warning_and_invalid_draft_is_not_stored():
     async def scenario() -> None:
         ledger = _ledger()
         await ledger.save_settings(
-            Settings(night_limit_cents=1000, month_limit_cents=None, night_end=time(6, 0))
+            Settings(night_limit_cents=1000, month_limit_cents=None)
         )
         moment = datetime(2026, 6, 15, 21, 0, tzinfo=timezone.utc)
         result = await ledger.log(
