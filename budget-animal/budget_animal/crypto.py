@@ -14,10 +14,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken
-
 from budget_animal.safe_log import safe_warning
 from budget_animal.storage import atomic_write_bytes, restrict_file
+
+try:
+    from cryptography.fernet import Fernet, InvalidToken
+except Exception:  # iOS builds may omit optional native wheels.
+    Fernet = None  # type: ignore[misc, assignment]
+    InvalidToken = Exception  # type: ignore[misc, assignment]
 
 MAGIC = b"BAENC1\n"
 SERVICE = "budget-animal"
@@ -32,7 +36,13 @@ def key_file_path(store_path: Path) -> Path:
     return Path(store_path).with_name(Path(store_path).name + ".key")
 
 
+def cryptography_available() -> bool:
+    return Fernet is not None
+
+
 def generate_key() -> bytes:
+    if Fernet is None:
+        raise CryptoError("Encryption is unavailable on this build.")
     return Fernet.generate_key()
 
 
@@ -41,12 +51,16 @@ def is_encrypted_blob(data: bytes) -> bool:
 
 
 def encrypt_bytes(plain: bytes, key: bytes) -> bytes:
+    if Fernet is None:
+        raise CryptoError("Encryption is unavailable on this build.")
     return MAGIC + Fernet(key).encrypt(plain)
 
 
 def decrypt_bytes(blob: bytes, key: bytes) -> bytes:
     if not is_encrypted_blob(blob):
         return blob
+    if Fernet is None:
+        raise CryptoError("Encryption is unavailable on this build.")
     try:
         return Fernet(key).decrypt(blob[len(MAGIC) :])
     except (InvalidToken, ValueError) as exc:
@@ -72,6 +86,8 @@ def load_or_create_key(store_path: Path, *, create: bool = True) -> bytes | None
             return stored
 
     if not create:
+        return None
+    if Fernet is None:
         return None
     key = generate_key()
     if _keyring_set(store_path, key):

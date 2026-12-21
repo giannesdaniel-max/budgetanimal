@@ -1,10 +1,29 @@
 [project]
 name = "budget-animal"
-version = "0.4.0"
-description = "Nightlife spending log. EUR only."
+version = "0.5.0"
+description = "Personal spending log. EUR only."
 readme = "README.md"
 requires-python = ">=3.10"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.flet]
+name = "Budget Animal"
+org = "com.budgetanimal"
+product = "Budget Animal"
+company = "Budget Animal"
+copyright = "Copyright (c) 2026 Budget Animal"
+assets = "assets"
+
+[tool.flet.ios]
+export_method = "app-store"
+# team_id = "YOUR_TEAM_ID"
+# signing_certificate = "Apple Distribution: Your Name (TEAMID)"
+# provisioning_profile = "Budget Animal App Store"
+
+[tool.flet.ios.info]
+NSPhotoLibraryAddUsageDescription = "Save your money-free night recap card to Photos."
+ITSAppUsesNonExemptEncryption = false
+NSAppTransportSecurity = { NSAllowsArbitraryLoads = false }

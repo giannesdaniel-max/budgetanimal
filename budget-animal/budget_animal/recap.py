@@ -75,7 +75,7 @@ def personality(slices: tuple[Slice, ...]) -> tuple[str, str]:
     if top.category_id == "entry" and top.percent >= 35:
         return "Door policy", "Πολιτική εισόδου"
     if top.category_id == "drinks" and top.percent >= 50:
-        return "Mostly glasses", "Κυρίως ποτήρια"
+        return "Night-out mix", "Μείγμα εξόδου"
     if "drinks" in ids and "taxi" in ids and "entry" in ids:
         return "Full circuit", "Πλήρης κύκλος"
     if "drinks" in ids and "taxi" in ids:

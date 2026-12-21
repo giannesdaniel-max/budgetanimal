@@ -149,6 +149,7 @@ class Settings:
     counters_consented: bool = False
     consent_timestamp: str | None = None
     encryption_enabled: bool = False
+    onboarding_completed: bool = False
     updated_at: str | None = None
 
     def to_dict(self) -> dict[str, object]:
@@ -161,6 +162,7 @@ class Settings:
             "counters_consented": self.counters_consented,
             "consent_timestamp": self.consent_timestamp,
             "encryption_enabled": self.encryption_enabled,
+            "onboarding_completed": self.onboarding_completed,
             "updated_at": self.updated_at or utc_now_iso(),
         }
 
@@ -186,6 +188,7 @@ def settings_from_mapping(data: object) -> Settings:
         counters_consented=bool(data.get("counters_consented", False)),
         consent_timestamp=_optional_iso(data.get("consent_timestamp")),
         encryption_enabled=bool(data.get("encryption_enabled", False)),
+        onboarding_completed=bool(data.get("onboarding_completed", False)),
         updated_at=_optional_iso(data.get("updated_at")),
     )
 

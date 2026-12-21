@@ -374,8 +374,9 @@ def write_budget_file(path: Path, document: BudgetDocument, *, encrypt: bool | N
 
         key = load_or_create_key(path, create=True)
         if key is None:
-            raise RepositoryError("Couldn't save the budget: encryption key is missing.")
-        raw = encrypt_bytes(raw, key)
+            safe_warning("Encryption is unavailable; saving the store without it.")
+        else:
+            raw = encrypt_bytes(raw, key)
     try:
         ensure_private_dir(path.parent)
         if path.exists() and _looks_intact(path):
