@@ -15,7 +15,9 @@ org = "com.budgetanimal"
 product = "Budget Animal"
 company = "Budget Animal"
 copyright = "Copyright (c) 2026 Budget Animal"
+description = "Personal spending log. On-device, offline, EUR only."
 assets = "assets"
+icon_background = "#0B0F14"
 
 [tool.flet.ios]
 export_method = "app-store"
@@ -27,3 +29,43 @@ export_method = "app-store"
 NSPhotoLibraryAddUsageDescription = "Save your money-free night recap card to Photos."
 ITSAppUsesNonExemptEncryption = false
 NSAppTransportSecurity = { NSAllowsArbitraryLoads = false }
+
+[tool.flet.android]
+# Package ID: com.budgetanimal.app
+bundle_id = "com.budgetanimal.app"
+target_sdk_version = 35
+min_sdk_version = 24
+adaptive_icon_background = "#0B0F14"
+icon_background = "#0B0F14"
+# Minimal permissions: none beyond the template defaults.
+# permissions = []
+# Release signing for `flet build aab` (passwords stay off this file):
+# [tool.flet.android.signing]
+# key_alias = "upload"
+# key_store = "/absolute/path/to/upload-keystore.jks"
+# Then export FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD and
+# FLET_ANDROID_SIGNING_KEY_PASSWORD in the environment.
+
+[tool.flet.web]
+title = "Budget Animal"
+description = "Personal spending log. On-device, offline, EUR only."
+theme_color = "#7CFFB2"
+background_color = "#0B0F14"
+favicon = "assets/favicon.png"
+pwa = true
+
+[tool.flet.windows]
+product = "Budget Animal"
+description = "Personal spending log. EUR only."
+icon = "assets/icon.png"
+
+[tool.flet.macos]
+product = "Budget Animal"
+description = "Personal spending log. EUR only."
+icon = "assets/icon.png"
+icon_background = "#0B0F14"
+
+[tool.flet.linux]
+product = "Budget Animal"
+description = "Personal spending log. EUR only."
+icon = "assets/icon.png"

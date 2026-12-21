@@ -80,7 +80,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "privacy_policy": "Privacy policy",
         "app_version": "App version",
         "notifications": "Notifications",
-        "notifications_help": "A built iPhone app can remind you around noon the day after a night. This preview cannot schedule one.",
+        "notifications_help": "A built phone app can remind you around noon the day after a night. This preview cannot schedule one.",
         "on": "On",
         "off": "Off",
         "counters_consent_title": "Before you turn this on",

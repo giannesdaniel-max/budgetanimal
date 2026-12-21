@@ -1,0 +1,37 @@
+# Distribution guide
+
+All commands run from `budget-animal/` after `pip install -r requirements.txt`.
+
+## Rebuild icons from a master logo
+
+```bash
+python scripts/build_icons.py assets/icon.png --out assets
+```
+
+This writes the store icon, Play 512 icon, adaptive foreground, favicon, splash, and feature graphic.
+
+## Build commands
+
+| Target | Command |
+| --- | --- |
+| App Store package | `flet build ipa` |
+| Play App Bundle | `flet build aab` |
+| Android APK | `flet build apk` |
+| Web / PWA | `flet build web` |
+| Windows | `flet build windows` |
+| macOS | `flet build macos` |
+| Linux | `flet build linux` |
+
+## Host Privacy Policy and Support
+
+Publish these files as static pages:
+
+- `docs/PRIVACY_POLICY.md`
+- `docs/TERMS_OF_USE.md`
+- `docs/SUPPORT.md`
+
+GitHub Pages: commit the rendered HTML or Markdown to a `gh-pages` branch and point the store listing at those URLs.
+
+Netlify: create a site whose publish directory contains the same three documents, then paste the HTTPS URLs into App Store Connect and Play Console.
+
+The in-app Settings screens already show the same documents offline.
