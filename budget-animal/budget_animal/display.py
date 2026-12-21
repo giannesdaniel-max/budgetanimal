@@ -27,7 +27,13 @@ _MONTHS = (
 )
 
 
-def rounds_label(count: int) -> str:
+def rounds_label(count: int, language: str = "en") -> str:
+    if language == "el":
+        if count == 0:
+            return "Καμία καταχώριση ακόμα"
+        if count == 1:
+            return "1 καταχώριση"
+        return f"{count} καταχωρίσεις"
     if count == 0:
         return "Nothing logged yet"
     if count == 1:
@@ -45,7 +51,30 @@ def format_clock(when: datetime, *, tz: tzinfo | None = None) -> str:
     return when.astimezone(tz).strftime("%H:%M")
 
 
-def night_heading(night: date, *, tonight: date) -> str:
+_WEEKDAYS_EL = ("Δευ", "Τρι", "Τετ", "Πεμ", "Παρ", "Σαβ", "Κυρ")
+_MONTHS_EL = (
+    "Ιαν",
+    "Φεβ",
+    "Μαρ",
+    "Απρ",
+    "Μαϊ",
+    "Ιουν",
+    "Ιουλ",
+    "Αυγ",
+    "Σεπ",
+    "Οκτ",
+    "Νοε",
+    "Δεκ",
+)
+
+
+def night_heading(night: date, *, tonight: date, language: str = "en") -> str:
+    if language == "el":
+        if night == tonight:
+            return "Απόψε"
+        if night == tonight - timedelta(days=1):
+            return "Χθες βράδυ"
+        return f"{_WEEKDAYS_EL[night.weekday()]} {night.day} {_MONTHS_EL[night.month - 1]}"
     if night == tonight:
         return "Tonight"
     if night == tonight - timedelta(days=1):
@@ -59,8 +88,9 @@ def night_possessive(night: date, *, tonight: date) -> str:
     return f"{lowered}'s"
 
 
-def month_label(year: int, month: int) -> str:
-    return f"{_MONTHS[month - 1]} {year}"
+def month_label(year: int, month: int, language: str = "en") -> str:
+    months = _MONTHS_EL if language == "el" else _MONTHS
+    return f"{months[month - 1]} {year}"
 
 
 def logged_on_this_night(

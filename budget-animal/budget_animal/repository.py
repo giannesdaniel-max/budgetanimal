@@ -5,11 +5,9 @@ one JSON document on this computer: categories, expenses, settings, and
 per-night plans. A Supabase implementation can satisfy the same async methods
 with one table each and be handed to :class:`budget_animal.ledger.Ledger`.
 
-Methods are async so a network store does not have to block Flet's UI thread.
-The JSON implementation does its file work in a worker thread.
-
-Version 1 and 2 files are migrated to version 3 on open. A broken file is
-never rewritten.
+Writes are atomic (temp file, flush, fsync, replace), keep a ``.bak`` of the
+last known good state, and recover from a corrupt primary without crashing.
+Optional Fernet encryption wraps the same bytes.
 """
 
 from __future__ import annotations
@@ -41,8 +39,10 @@ from budget_animal.models import (
     night_plan_from_mapping,
     settings_from_mapping,
 )
+from budget_animal.safe_log import safe_warning
+from budget_animal.storage import atomic_write_bytes, copy_backup, ensure_private_dir, restrict_file
 
-STORE_VERSION = 3
+STORE_VERSION = 4
 
 
 class RepositoryError(Exception):
@@ -107,6 +107,9 @@ class BudgetRepository(Protocol):
     async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
         """Replace every counter tally."""
 
+    async def wipe(self) -> None:
+        """Erase every record. Used by GDPR right-to-erasure."""
+
 
 def empty_document() -> BudgetDocument:
     return BudgetDocument(
@@ -122,6 +125,7 @@ class InMemoryBudgetRepository:
 
     def __init__(self, document: BudgetDocument | None = None) -> None:
         self._document = document or empty_document()
+        self.recovery_notice: str | None = None
 
     async def list_categories(self) -> list[SpendingCategory]:
         return _ordered_categories(self._document.categories)
@@ -172,13 +176,17 @@ class InMemoryBudgetRepository:
     async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
         self._document = _replace(self._document, counter_entries=list(entries))
 
+    async def wipe(self) -> None:
+        self._document = empty_document()
+
 
 class JsonFileBudgetRepository:
     """JSON file store.
 
     A missing file behaves as the default categories and no expenses, and is
-    not created until something is saved. Opening a version 1 file rewrites it
-    as version 2. A file that cannot be parsed is left untouched.
+    not created until something is saved. A corrupt primary falls back to the
+    ``.bak`` copy when one is readable. Startup never raises solely because
+    the JSON is damaged; ``recovery_notice`` tells the UI what happened.
     """
 
     def __init__(self, path: Path, tz: tzinfo | None = None) -> None:
@@ -186,6 +194,8 @@ class JsonFileBudgetRepository:
         self._tz = tz or datetime.now().astimezone().tzinfo or timezone.utc
         self._document: BudgetDocument | None = None
         self._lock = asyncio.Lock()
+        self.recovery_notice: str | None = None
+        self._encrypt = False
 
     async def list_categories(self) -> list[SpendingCategory]:
         document = await self._read()
@@ -222,6 +232,7 @@ class JsonFileBudgetRepository:
 
     async def save_settings(self, settings: Settings) -> None:
         await self._mutate(lambda document: _replace(document, settings=settings))
+        self._encrypt = bool(settings.encryption_enabled)
 
     async def list_night_plans(self) -> list[NightPlan]:
         return list((await self._read()).night_plans)
@@ -252,6 +263,13 @@ class JsonFileBudgetRepository:
     async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
         await self._mutate(lambda document: _replace(document, counter_entries=list(entries)))
 
+    async def wipe(self) -> None:
+        async with self._lock:
+            await asyncio.to_thread(self._wipe_files)
+            self._document = empty_document()
+            self.recovery_notice = None
+            self._encrypt = False
+
     async def _read(self) -> BudgetDocument:
         async with self._lock:
             return await asyncio.to_thread(self._ensure)
@@ -262,16 +280,42 @@ class JsonFileBudgetRepository:
 
     def _ensure(self) -> BudgetDocument:
         if self._document is None:
-            loaded, migrated = read_budget_file(self.path, tz=self._tz)
-            if migrated:
-                write_budget_file(self.path, loaded)
+            loaded, migrated, notice = read_budget_file(self.path, tz=self._tz)
+            self.recovery_notice = notice
+            self._encrypt = bool(loaded.settings.encryption_enabled) or _file_is_encrypted(self.path)
+            if migrated and notice is None:
+                write_budget_file(self.path, loaded, encrypt=self._encrypt)
+            elif notice and loaded is not None:
+                # Persist the recovered document so the next launch is clean.
+                try:
+                    write_budget_file(self.path, loaded, encrypt=self._encrypt)
+                except RepositoryError:
+                    safe_warning("Recovered the store in memory only.")
             self._document = loaded
         return self._document
 
     def _apply(self, updater: Callable[[BudgetDocument], BudgetDocument]) -> None:
         updated = updater(self._ensure())
-        write_budget_file(self.path, updated)
+        self._encrypt = bool(updated.settings.encryption_enabled)
+        write_budget_file(self.path, updated, encrypt=self._encrypt)
         self._document = updated
+
+    def _wipe_files(self) -> None:
+        from budget_animal.crypto import delete_key
+        from budget_animal.pin import PinStore
+
+        for candidate in (
+            self.path,
+            self.path.with_name(self.path.name + ".bak"),
+            self.path.with_name(self.path.name + ".tmp"),
+            self.path.with_name(self.path.name + ".corrupt"),
+        ):
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError:
+                pass
+        PinStore(self.path).clear()
+        delete_key(self.path)
 
 
 def newest_first(expenses: list[Expense]) -> list[Expense]:
@@ -282,43 +326,77 @@ def newest_first(expenses: list[Expense]) -> list[Expense]:
     )
 
 
-def read_budget_file(path: Path, *, tz: tzinfo) -> tuple[BudgetDocument, bool]:
-    """Read the store. Returns ``(document, migrated)``.
+def backup_path(path: Path) -> Path:
+    return Path(path).with_name(Path(path).name + ".bak")
 
-    Does not create or rewrite the file. ``migrated`` is true when the caller
-    should write the document back as version 2.
+
+def read_budget_file(path: Path, *, tz: tzinfo) -> tuple[BudgetDocument, bool, str | None]:
+    """Read the store. Returns ``(document, migrated, recovery_notice)``.
+
+    Does not create the file. A damaged primary recovers from ``.bak`` when
+    possible, otherwise from an empty budget, and never raises for corrupt JSON.
     """
 
+    path = Path(path)
     if not path.exists():
-        return empty_document(), False
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise RepositoryError(f"Couldn't read {path}.") from exc
-    if text.strip() == "":
-        return empty_document(), False
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise RepositoryError(f"Couldn't read {path}: it is not valid JSON.") from exc
-    if not isinstance(payload, dict):
-        raise RepositoryError(f"Couldn't read {path}: unsupported budget file.")
+        bak = backup_path(path)
+        if bak.exists():
+            document, migrated, notice = _read_one(bak, tz=tz, source="backup")
+            if notice is None:
+                return document, True, "Restored the last backup. The main file was missing."
+        return empty_document(), False, None
 
-    version = payload.get("version")
-    if version == 1:
-        return _migrate_v1(path, payload, tz), True
-    if version in {2, STORE_VERSION}:
-        return _parse_v2(path, payload), version != STORE_VERSION
-    raise RepositoryError(f"Couldn't read {path}: unsupported budget file.")
+    document, migrated, notice = _read_one(path, tz=tz, source="primary")
+    if notice is None:
+        return document, migrated, None
+
+    bak = backup_path(path)
+    if bak.exists():
+        recovered, _migrated, bak_notice = _read_one(bak, tz=tz, source="backup")
+        if bak_notice is None:
+            _stash_corrupt(path)
+            return recovered, True, "The saved file was damaged. Restored the last backup."
+
+    _stash_corrupt(path)
+    return empty_document(), False, "The saved file was damaged. Started with an empty list."
 
 
-def write_budget_file(path: Path, document: BudgetDocument) -> None:
+def write_budget_file(path: Path, document: BudgetDocument, *, encrypt: bool | None = None) -> None:
     """Atomically replace the store. The previous file stays put if the write fails."""
 
-    payload = {
+    path = Path(path)
+    payload = document_payload(document)
+    text = json.dumps(payload, indent=2) + "\n"
+    raw = text.encode("utf-8")
+    use_encryption = document.settings.encryption_enabled if encrypt is None else encrypt
+    if use_encryption:
+        from budget_animal.crypto import encrypt_bytes, load_or_create_key
+
+        key = load_or_create_key(path, create=True)
+        if key is None:
+            raise RepositoryError("Couldn't save the budget: encryption key is missing.")
+        raw = encrypt_bytes(raw, key)
+    try:
+        ensure_private_dir(path.parent)
+        if path.exists() and _looks_intact(path):
+            copy_backup(path)
+        atomic_write_bytes(path, raw)
+        restrict_file(path)
+        bak = backup_path(path)
+        if bak.exists():
+            restrict_file(bak)
+    except OSError as exc:
+        raise RepositoryError("Couldn't save the budget.") from exc
+
+
+def document_payload(document: BudgetDocument) -> dict[str, object]:
+    return {
         "version": STORE_VERSION,
         "categories": [category.to_dict() for category in _ordered_categories(document.categories)],
-        "expenses": [expense.to_dict() for expense in sorted(document.expenses, key=lambda item: (item.created_at, item.id))],
+        "expenses": [
+            expense.to_dict()
+            for expense in sorted(document.expenses, key=lambda item: (item.created_at, item.id))
+        ],
         "settings": document.settings.to_dict(),
         "night_plans": [
             plan.to_dict() for plan in sorted(document.night_plans, key=lambda item: item.night)
@@ -326,18 +404,84 @@ def write_budget_file(path: Path, document: BudgetDocument) -> None:
         "counter_types": [item.to_dict() for item in document.counter_types],
         "counter_entries": [item.to_dict() for item in document.counter_entries],
     }
-    text = json.dumps(payload, indent=2) + "\n"
-    temporary = path.with_name(path.name + ".tmp")
+
+
+def _read_one(path: Path, *, tz: tzinfo, source: str) -> tuple[BudgetDocument, bool, str | None]:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(text, encoding="utf-8")
-        temporary.replace(path)
-    except OSError as exc:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise RepositoryError(f"Couldn't save the budget to {path}.") from exc
+        raw = path.read_bytes()
+    except OSError:
+        return empty_document(), False, f"Couldn't read the {source} file."
+    if not raw.strip():
+        return empty_document(), False, None
+    try:
+        text = _decode_store_bytes(path, raw)
+    except Exception:
+        return empty_document(), False, f"Couldn't read the {source} file."
+    if text.strip() == "":
+        return empty_document(), False, None
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return empty_document(), False, f"The {source} file is not valid JSON."
+    if not isinstance(payload, dict):
+        return empty_document(), False, f"The {source} file is not a budget."
+
+    version = payload.get("version")
+    try:
+        if version == 1:
+            return _migrate_v1(path, payload, tz), True, None
+        if version in {2, 3, STORE_VERSION}:
+            return _parse_v2(path, payload), version != STORE_VERSION, None
+    except (RepositoryError, ExpenseError):
+        return empty_document(), False, f"The {source} file could not be parsed."
+    return empty_document(), False, f"The {source} file uses an unsupported version."
+
+
+def _decode_store_bytes(path: Path, raw: bytes) -> str:
+    from budget_animal.crypto import decrypt_bytes, is_encrypted_blob, load_or_create_key
+
+    if is_encrypted_blob(raw):
+        key = load_or_create_key(path, create=False)
+        if key is None:
+            raise RepositoryError("Encryption key is missing.")
+        raw = decrypt_bytes(raw, key)
+    return raw.decode("utf-8")
+
+
+def _file_is_encrypted(path: Path) -> bool:
+    from budget_animal.crypto import is_encrypted_blob
+
+    try:
+        return path.exists() and is_encrypted_blob(path.read_bytes())
+    except OSError:
+        return False
+
+
+def _looks_intact(path: Path) -> bool:
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    if not raw.strip():
+        return False
+    try:
+        text = _decode_store_bytes(path, raw)
+        payload = json.loads(text)
+    except Exception:
+        return False
+    return isinstance(payload, dict)
+
+
+def _stash_corrupt(path: Path) -> None:
+    if not path.exists():
+        return
+    corrupt = path.with_name(path.name + ".corrupt")
+    try:
+        os_replace = __import__("os").replace
+        os_replace(path, corrupt)
+        restrict_file(corrupt)
+    except OSError:
+        pass
 
 
 def _migrate_v1(path: Path, payload: dict, tz: tzinfo) -> BudgetDocument:

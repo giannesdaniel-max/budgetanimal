@@ -266,6 +266,6 @@ def test_version_2_file_gains_kinds_and_drops_the_night_end_hour(tmp_path: Path)
     assert settings.night_limit_cents == 4000
     assert settings.counters_enabled is False
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 3
+    assert payload["version"] == 4
     assert "night_end" not in payload["settings"]
     assert payload["counter_types"] == []
