@@ -14,7 +14,9 @@ from pathlib import Path
 
 import flet as ft
 
+from budget_animal import __version__
 from budget_animal.card import CounterLine, render_story_card
+from budget_animal.crypto import encryption_status
 from budget_animal.display import (
     format_clock,
     group_by_night,
@@ -32,6 +34,12 @@ from budget_animal.kinds import (
     default_entry_date,
     last_night_date,
 )
+from budget_animal.i18n import t
+from budget_animal.onboarding import (
+    DEFAULT_MONTH_LIMIT_CENTS,
+    DEFAULT_NIGHT_LIMIT_CENTS,
+    should_show_onboarding,
+)
 from budget_animal.ledger import HomeSnapshot, Ledger, LimitWarning, LogResult, Progress
 from budget_animal.limits import LimitCrossing, LimitLevel, bar_fraction
 from budget_animal.models import (
@@ -45,6 +53,8 @@ from budget_animal.models import (
     parse_iso_date,
     parse_limit_to_cents,
 )
+from budget_animal.pin import PinError, PinStore
+from budget_animal.privacy import erase_all_data, export_personal_data
 from budget_animal.recap import build_recap
 from budget_animal.reminders import (
     NOTIFICATION_PAYLOAD,
@@ -52,13 +62,15 @@ from budget_animal.reminders import (
     notification_id,
     reminder_moment,
 )
-from budget_animal.paths import default_store_path
+from budget_animal.paths import default_store_path, ui_prefs_path
+from budget_animal.storage import atomic_write_bytes
 from budget_animal.repository import JsonFileBudgetRepository, RepositoryError
 from budget_animal.theme import (
     BG,
     COLOR_SWATCHES,
     INK,
     LEVEL_COLOR,
+    AMBER,
     LINE,
     MINT,
     MUTED,
@@ -76,8 +88,20 @@ class BudgetAnimalApp:
     def __init__(self, page: ft.Page, store_path: Path | None = None) -> None:
         self.page = page
         self.store_path = store_path or default_store_path()
-        self._ledger = Ledger(JsonFileBudgetRepository(self.store_path))
+        self._repo = JsonFileBudgetRepository(self.store_path)
+        self._ledger = Ledger(self._repo)
+        self._pin = PinStore(self.store_path)
+        self._unlocked = not self._pin.enabled()
+        self._lang = self._load_ui_language()
         self.selected_id = "drinks"
+        self._history_query = ""
+        self._history_kind = "all"
+        self._history_category = ""
+        self._pin_draft = ""
+        self._pin_confirm = ""
+        self._pin_current = ""
+        self._wipe_draft = ""
+        self._pin_mode = "unlock"
         self._entry_night: date | None = None
         self._entry_kind: str | None = None
         self._today = date.today()
@@ -110,14 +134,33 @@ class BudgetAnimalApp:
         self._night_field: ft.TextField | None = None
         self._error: ft.Text | None = None
         self._categories: dict[str, SpendingCategory] = {}
+        self._recovery_notice: str | None = None
+        self._onboarding_step = 1
+        self._onboard_month = ""
+        self._onboard_night = ""
+        self._pin_recovery = False
 
     async def mount(self) -> None:
         self._apply_chrome()
+        if self._pin.enabled() and not self._unlocked:
+            self._show_pin_lock()
+            return
+        await self._boot()
+
+    async def _boot(self) -> None:
         try:
             await self._ledger.categories()
         except RepositoryError as exc:
             self._show_storage_error(str(exc))
             return
+        self._recovery_notice = self._ledger.recovery_notice
+        settings = await self._ledger.settings()
+        stored_ui = self._load_ui_language()
+        if stored_ui in {"en", "el"} and ui_prefs_path(self.store_path).exists():
+            self._lang = stored_ui
+        else:
+            self._lang = settings.comment_language if settings.comment_language in {"en", "el"} else "en"
+        self._save_ui_language(self._lang)
 
         self._prepare_notifications()
         if self._launch_wants_last_night():
@@ -130,7 +173,20 @@ class BudgetAnimalApp:
             expand=True,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
-        await self._show_home()
+        expenses = await self._ledger.expenses()
+        force_onboarding = "onboarding=1" in self._launch_blob()
+        if force_onboarding or should_show_onboarding(settings, expenses):
+            self.page.navigation_bar = None
+            self._nav = None
+            await self._show_onboarding()
+        else:
+            if expenses and not settings.onboarding_completed:
+                await self._patch_settings(onboarding_completed=True)
+            start_tab = self._launch_tab()
+            if start_tab:
+                await self._open_tab(start_tab)
+            else:
+                await self._show_home()
         self.page.add(self._shell())
 
     def _apply_chrome(self) -> None:
@@ -176,13 +232,13 @@ class BudgetAnimalApp:
                         controls=[
                             self._wordmark(),
                             ft.Text(
-                                "Couldn't open your expenses.",
+                                self._t("couldnt_open"),
                                 size=20,
                                 weight=ft.FontWeight.W_700,
                                 color=TEXT,
                             ),
                             ft.Text(message, size=14, color=MUTED, selectable=True),
-                            ft.Text("Nothing was changed.", size=14, color=OVER),
+                            ft.Text(self._t("nothing_changed"), size=14, color=OVER),
                         ],
                     ),
                 )
@@ -210,9 +266,11 @@ class BudgetAnimalApp:
         if settings.counters_enabled and self._entry_kind == NIGHT and self._entry_night is not None:
             self._counter_cache = await self._ledger.counters_for(self._entry_night)
         expenses = await self._ledger.expenses()
+        pace = await self._ledger.pace()
+        recent = await self._ledger.recent_amounts()
         self._error = ft.Text("", size=13, color=OVER, visible=False)
         self._amount_field = self._field(
-            "Other amount",
+            self._t("other_amount"),
             value=self._draft_amount,
             expand=True,
             keyboard_type=ft.KeyboardType.TEXT,
@@ -222,7 +280,7 @@ class BudgetAnimalApp:
             on_submit=self._add_custom,
         )
         self._note_field = self._field(
-            "Note, optional",
+            self._t("note_optional"),
             value=self._draft_note,
             text_input_action=ft.TextInputAction.DONE,
             on_change=self._remember_note,
@@ -237,24 +295,36 @@ class BudgetAnimalApp:
             alignment=ft.Alignment.CENTER,
             ink=True,
             on_click=self._add_custom,
-            content=ft.Text("Add", size=16, weight=ft.FontWeight.W_700, color=INK),
+            content=ft.Text(self._t("add"), size=16, weight=ft.FontWeight.W_700, color=INK),
         )
         tiles = [self._category_tile(category) for category in active]
         tiles.append(self._new_category_tile())
+        chip_euros = list(QUICK_AMOUNT_EUROS)
+        for cents in recent:
+            euros = cents / 100
+            if cents % 100 == 0 and int(euros) not in chip_euros:
+                chip_euros.append(int(euros))
         controls: list[ft.Control] = [
             self._wordmark(),
-            self._month_card(home, expenses, categories),
-            self._kicker("Log a round"),
-            ft.Row(
-                wrap=True,
-                spacing=8,
-                run_spacing=8,
-                alignment=ft.MainAxisAlignment.CENTER,
-                controls=tiles,
-            ),
         ]
+        if self._recovery_notice:
+            controls.append(self._notice_banner(self._recovery_notice))
+        controls.extend(
+            [
+                self._month_card(home, expenses, categories, pace),
+                self._add_expense_button(),
+                self._kicker(self._t("log_round")),
+                ft.Row(
+                    wrap=True,
+                    spacing=8,
+                    run_spacing=8,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    controls=tiles,
+                ),
+            ]
+        )
         if not active:
-            controls.append(ft.Text("Add a category, then tap it to log a round.", size=14, color=MUTED))
+            controls.append(ft.Text(self._t("need_category"), size=14, color=MUTED))
         else:
             controls.extend(
                 [
@@ -263,7 +333,7 @@ class BudgetAnimalApp:
                         spacing=8,
                         run_spacing=8,
                         alignment=ft.MainAxisAlignment.CENTER,
-                        controls=[self._amount_chip(euros, accent) for euros in QUICK_AMOUNT_EUROS],
+                        controls=[self._amount_chip(euros, accent) for euros in chip_euros],
                     ),
                     ft.Row(
                         spacing=8,
@@ -273,7 +343,7 @@ class BudgetAnimalApp:
                     self._note_field,
                     self._date_chip(selected.kind if selected is not None else NIGHT),
                     self._counter_row(settings),
-                    self._text_button("Last night recap", self._open_recap),
+                    self._text_button(self._t("last_night_recap"), self._open_recap),
                     self._error,
                 ]
             )
@@ -288,20 +358,58 @@ class BudgetAnimalApp:
         await self._remember_categories()
         expenses = await self._ledger.expenses()
         home = await self._ledger.home()
+        categories = list(self._categories.values())
+        filtered = self._filter_history(expenses)
+        self._history_search = self._field(
+            self._t("search"),
+            value=self._history_query,
+            on_change=self._on_history_search,
+        )
+        chips = [
+            self._choice_chip(
+                self._t("filter_all"),
+                selected=self._history_kind == "all",
+                on_click=self._set_history_kind("all"),
+            ),
+            self._choice_chip(
+                self._t("filter_night"),
+                selected=self._history_kind == NIGHT,
+                on_click=self._set_history_kind(NIGHT),
+            ),
+            self._choice_chip(
+                self._t("filter_daily"),
+                selected=self._history_kind == DAILY,
+                on_click=self._set_history_kind(DAILY),
+            ),
+        ]
+        for category in categories:
+            if category.archived:
+                continue
+            chips.append(
+                self._choice_chip(
+                    f"{category.emoji} {category.name}",
+                    selected=self._history_category == category.id,
+                    on_click=self._set_history_category(category.id),
+                )
+            )
         controls: list[ft.Control] = [
             self._wordmark(),
-            ft.Text(rounds_label(len(expenses)), size=13, color=MUTED),
+            ft.Text(rounds_label(len(filtered), self._lang), size=13, color=MUTED),
+            self._history_search,
+            ft.Row(wrap=True, spacing=8, run_spacing=8, controls=chips),
         ]
         if not expenses:
             controls.append(self._empty_history())
+        elif not filtered:
+            controls.append(ft.Text(self._t("no_matches"), size=14, color=MUTED))
         else:
-            for night, items in group_by_night(expenses):
+            for night, items in group_by_night(filtered):
                 spent = sum(item.amount_cents for item in items)
                 controls.append(
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[
-                            self._kicker(night_heading(night, tonight=home.tonight)),
+                            self._kicker(night_heading(night, tonight=home.tonight, language=self._lang)),
                             ft.Text(format_eur(spent), size=13, weight=ft.FontWeight.W_700, color=TEXT),
                         ],
                     )
@@ -320,41 +428,55 @@ class BudgetAnimalApp:
         self._note_field = None
         home = await self._ledger.home()
         settings = await self._ledger.settings()
+        remaining = None
+        if home.night.limit_cents is not None:
+            remaining = home.night.limit_cents - home.night.spent_cents
+        counter_controls: list[ft.Control] = []
+        if settings.counters_enabled and settings.counters_consented:
+            tallies = await self._ledger.counters_for(home.tonight)
+            if tallies:
+                counter_controls.append(self._kicker(self._t("counters")))
+                counter_controls.extend(
+                    ft.Text(f"{item.emoji}  {item.name}  ×{count}", size=14, color=TEXT)
+                    for item, count in tallies
+                )
+        remaining_line = (
+            ft.Text(
+                f"{self._t('remaining')} {format_eur(remaining)}",
+                size=14,
+                color=LEVEL_COLOR[home.night.level],
+            )
+            if remaining is not None
+            else ft.Text(self._t("no_night_limit"), size=13, color=MUTED)
+        )
         assert self._body is not None
         self._body.controls = [
             self._wordmark(),
-            self._progress_line("Tonight", home.night),
-            ft.Text(
-                "The night limit counts night-out categories only. "
-                "Tonight's plan replaces it for this night.",
-                size=13,
-                color=MUTED,
-            ),
+            self._progress_line(self._t("tonight"), home.night),
+            remaining_line,
+            ft.Text(self._t("night_limit_help"), size=13, color=MUTED),
             self._plan_row(home),
-            self._kicker("Defaults"),
-            ft.Text(
-                "The night limit is night-out only. The month limit counts every category. "
-                "Leave a field empty to turn that limit off.",
-                size=13,
-                color=MUTED,
-            ),
-            ft.Text("Night limit", size=13, color=TEXT),
+            *counter_controls,
+            self._text_button(self._t("close_night"), self._open_recap),
+            self._kicker(self._t("defaults")),
+            ft.Text(self._t("limits_help"), size=13, color=MUTED),
+            ft.Text(self._t("night_limit"), size=13, color=TEXT),
             self._field(
-                "Night limit",
+                self._t("night_limit"),
                 value=self._seed_limit_draft("night", settings.night_limit_cents),
                 key="night-limit",
                 on_change=self._remember_night_limit,
                 on_blur=self._remember_night_limit,
             ),
-            ft.Text("Month limit", size=13, color=TEXT),
+            ft.Text(self._t("month_limit"), size=13, color=TEXT),
             self._field(
-                "Month limit",
+                self._t("month_limit"),
                 value=self._seed_limit_draft("month", settings.month_limit_cents),
                 key="month-limit",
                 on_change=self._remember_month_limit,
                 on_blur=self._remember_month_limit,
             ),
-            self._text_button("Save limits", self._save_limits),
+            self._text_button(self._t("save_limits"), self._save_limits),
         ]
 
     async def _show_categories(self) -> None:
@@ -363,18 +485,20 @@ class BudgetAnimalApp:
         self._amount_field = None
         self._note_field = None
         categories = await self._remember_categories()
+        breakdown = {item[0].id: item for item in await self._ledger.category_breakdown()}
         active = [category for category in categories if not category.archived]
         archived = [category for category in categories if category.archived]
-        controls: list[ft.Control] = [self._wordmark(), self._kicker("Categories")]
+        controls: list[ft.Control] = [self._wordmark(), self._kicker(self._t("categories"))]
         if not active:
-            controls.append(ft.Text("No categories yet.", size=13, color=MUTED))
+            controls.append(ft.Text(self._t("no_categories"), size=13, color=MUTED))
         for index, category in enumerate(active):
-            controls.append(self._category_admin_row(category, index, len(active)))
-        controls.append(self._text_button("Add category", self._open_new_category))
+            _cat, cents, percent = breakdown.get(category.id, (category, 0, 0))
+            controls.append(self._category_admin_row(category, index, len(active), cents, percent))
+        controls.append(self._text_button(self._t("add_category"), self._open_new_category))
         if archived:
-            controls.append(self._kicker("Archived"))
+            controls.append(self._kicker(self._t("archived")))
             controls.append(
-                ft.Text("Hidden from entry. History still shows them.", size=13, color=MUTED)
+                ft.Text(self._t("archived_help"), size=13, color=MUTED)
             )
             for category in archived:
                 controls.append(self._archived_row(category))
@@ -387,14 +511,18 @@ class BudgetAnimalApp:
         self._amount_field = None
         self._note_field = None
         settings = await self._ledger.settings()
+        pin_on = self._pin.enabled()
+        enc = encryption_status(self.store_path)
+        enc_label = self._t("encryption_on") if settings.encryption_enabled else self._t("encryption_off")
+        consent_line = (
+            f"{self._t('consent_recorded')}: {settings.consent_timestamp}"
+            if settings.consent_timestamp
+            else self._privacy_copy(settings)
+        )
         controls: list[ft.Control] = [
             self._wordmark(),
-            self._kicker("Language"),
-            ft.Text(
-                "The recap comment uses this. The rest of the app stays English for now.",
-                size=13,
-                color=MUTED,
-            ),
+            self._kicker(self._t("language")),
+            ft.Text(self._t("language_help"), size=13, color=MUTED),
             ft.Row(
                 spacing=8,
                 controls=[
@@ -410,35 +538,82 @@ class BudgetAnimalApp:
                     ),
                 ],
             ),
-            self._kicker("Notifications"),
+            self._kicker(self._t("limits")),
             ft.Text(
-                "A built phone app can remind you around noon the day after a night. "
-                "This preview cannot schedule one.",
-                size=13,
-                color=MUTED,
+                f"{self._t('night_limit')}: "
+                f"{format_eur(settings.night_limit_cents) if settings.night_limit_cents else '—'}",
+                size=14,
+                color=TEXT,
             ),
+            ft.Text(
+                f"{self._t('month_limit')}: "
+                f"{format_eur(settings.month_limit_cents) if settings.month_limit_cents else '—'}",
+                size=14,
+                color=TEXT,
+            ),
+            self._text_button(self._t("plans"), self._goto_plans),
+            self._kicker(self._t("security")),
+            ft.Text(self._t("pin_on") if pin_on else self._t("pin_off"), size=14, color=TEXT),
+            self._text_button(self._t("change_pin") if pin_on else self._t("enable_pin"), self._open_pin_setup),
+            *(
+                [self._text_button(self._t("disable_pin"), self._open_pin_disable)]
+                if pin_on
+                else []
+            ),
+            ft.Text(f"{self._t('encryption')}: {enc_label} ({enc})", size=14, color=TEXT),
             ft.Row(
                 spacing=8,
                 controls=[
                     self._choice_chip(
-                        "On",
+                        self._t("on"),
+                        selected=settings.encryption_enabled,
+                        on_click=self._set_encryption(True),
+                    ),
+                    self._choice_chip(
+                        self._t("off"),
+                        selected=not settings.encryption_enabled,
+                        on_click=self._set_encryption(False),
+                    ),
+                ],
+            ),
+            self._kicker(self._t("notifications")),
+            ft.Text(self._t("notifications_help"), size=13, color=MUTED),
+            ft.Row(
+                spacing=8,
+                controls=[
+                    self._choice_chip(
+                        self._t("on"),
                         selected=settings.notifications_enabled,
                         on_click=self._set_notifications(True),
                     ),
                     self._choice_chip(
-                        "Off",
+                        self._t("off"),
                         selected=not settings.notifications_enabled,
                         on_click=self._set_notifications(False),
                     ),
                 ],
             ),
-            self._kicker("Privacy & data"),
-            ft.Text(self._privacy_copy(settings), size=13, color=MUTED),
+            self._kicker(self._t("privacy_gdpr")),
+            ft.Text(consent_line, size=13, color=MUTED),
             self._text_button(
-                "Counters" if settings.counters_enabled else "Turn on counters",
+                self._t("counters"),
                 self._open_counters,
             ),
-            self._kicker("Advanced"),
+            *(
+                [self._text_button(self._t("withdraw_consent"), self._withdraw_consent)]
+                if settings.counters_consented
+                else []
+            ),
+            self._text_button(self._t("export_data"), self._export_data),
+            self._text_button(self._t("delete_all"), self._open_wipe),
+            ft.Text(self._t("responsible_use"), size=13, color=AMBER),
+            self._text_button(self._t("privacy_policy"), self._show_privacy),
+            self._text_button(self._t("terms"), self._show_terms),
+            self._text_button(self._t("support"), self._show_support),
+            self._text_button(self._t("replay_onboarding"), self._replay_onboarding),
+            self._kicker(self._t("app_version")),
+            ft.Text(f"{self._t('version_label')} {__version__}", size=14, color=TEXT),
+            self._kicker(self._t("advanced")),
             self._store_caption(),
         ]
         assert self._body is not None
@@ -455,12 +630,12 @@ class BudgetAnimalApp:
         current = self._categories.get(expense.category_id)
         if current is not None and current.archived:
             choices = [current, *choices]
-        self._edit_amount = self._field("Amount", value=_amount_text(expense.amount_cents))
-        self._edit_note = self._field("Note, optional", value=expense.note)
+        self._edit_amount = self._field(self._t("amount"), value=_amount_text(expense.amount_cents))
+        self._edit_note = self._field(self._t("note_optional"), value=expense.note)
         self._edit_date = self._field("Night, 2026-12-13", value=expense.night_date.isoformat())
         assert self._body is not None
         self._body.controls = [
-            self._kicker("Edit round"),
+            self._kicker(self._t("edit_round")),
             ft.Text(
                 night_heading(expense.night_date, tonight=home.tonight),
                 size=16,
@@ -495,32 +670,37 @@ class BudgetAnimalApp:
             self._form_color = category.color
         if category is not None:
             self._form_kind = category.kind
-        self._form_name = self._field("Name", value="" if category is None else category.name)
-        self._form_emoji = self._field("Emoji", value="" if category is None else category.emoji)
+        self._form_name = self._field(self._t("name"), value="" if category is None else category.name)
+        self._form_emoji = self._field(self._t("emoji"), value="" if category is None else category.emoji)
+        limit_value = ""
+        if category is not None and category.month_limit_cents:
+            limit_value = _amount_text(category.month_limit_cents)
+        self._form_limit = self._field(self._t("category_limit"), value=limit_value)
         assert self._body is not None
         self._body.controls = [
-            self._kicker("New category" if category is None else "Edit category"),
+            self._kicker(self._t("new_category") if category is None else self._t("edit_category")),
             self._form_name,
             self._form_emoji,
-            self._kicker("Type"),
+            self._form_limit,
+            self._kicker(self._t("type")),
             ft.Row(
                 spacing=8,
                 wrap=True,
                 controls=[
                     self._choice_chip(
-                        "🌙  Night out",
+                        self._t("night_chip"),
                         selected=self._form_kind == NIGHT,
                         on_click=self._set_form_kind(NIGHT),
                     ),
                     self._choice_chip(
-                        "☀️  Daily",
+                        self._t("daily_chip"),
                         selected=self._form_kind == DAILY,
                         on_click=self._set_form_kind(DAILY),
                     ),
                 ],
             ),
             ft.Text(
-                "Night out counts toward a night. Daily counts toward the month only.",
+                self._t("kind_help"),
                 size=12,
                 color=MUTED,
             ),
@@ -759,6 +939,12 @@ class BudgetAnimalApp:
     def _set_language(self, language: str):
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
             await self._patch_settings(comment_language=language)
+            self._lang = language
+            self._save_ui_language(language)
+            if self._nav is not None:
+                self.page.navigation_bar = self._build_nav()
+                self._nav = self.page.navigation_bar
+                self._nav.selected_index = 4
             await self._show_settings()
             self.page.update()
 
@@ -926,12 +1112,14 @@ class BudgetAnimalApp:
         name = self._form_name.value or ""
         emoji = self._form_emoji.value or ""
         try:
+            limit = parse_limit_to_cents(getattr(self, "_form_limit", None).value or "" if getattr(self, "_form_limit", None) else "")
             if self._category_id_for_form is None:
                 await self._ledger.add_category(
                     name=name,
                     emoji=emoji,
                     color=self._form_color,
                     kind=self._form_kind,
+                    month_limit_cents=limit,
                 )
             else:
                 await self._ledger.update_category(
@@ -940,6 +1128,7 @@ class BudgetAnimalApp:
                     emoji=emoji,
                     color=self._form_color,
                     kind=self._form_kind,
+                    month_limit_cents=limit,
                 )
         except ExpenseError as exc:
             self._toast(str(exc))
@@ -1122,11 +1311,7 @@ class BudgetAnimalApp:
     def _date_chip(self, kind: str) -> ft.Control:
         chosen = self._entry_night or self._today
         label = chip_label(kind, chosen, self._today)
-        note = (
-            "Night out · counts toward the night"
-            if kind == NIGHT
-            else "Daily · counts toward the month only"
-        )
+        note = self._t("night_out") if kind == NIGHT else self._t("daily_only")
         controls: list[ft.Control] = [
             ft.Row(
                 spacing=8,
@@ -1141,7 +1326,7 @@ class BudgetAnimalApp:
                         on_click=self._flip_date,
                         content=ft.Text(label, size=14, weight=ft.FontWeight.W_700, color=TEXT),
                     ),
-                    self._text_button("Other date", self._toggle_night),
+                    self._text_button(self._t("other_date"), self._toggle_night),
                 ],
             ),
             ft.Text(note, size=12, color=MUTED),
@@ -1155,7 +1340,7 @@ class BudgetAnimalApp:
             controls.append(
                 ft.Row(
                     spacing=8,
-                    controls=[self._night_field, self._text_button("Use date", self._apply_night_text)],
+                    controls=[self._night_field, self._text_button(self._t("use_date"), self._apply_night_text)],
                 )
             )
         return ft.Column(spacing=6, controls=controls)
@@ -1289,20 +1474,15 @@ class BudgetAnimalApp:
             *rows,
             ft.Text(recap.comment, size=16, color=TEXT),
             *counter_lines,
-            self._kicker("Share card"),
-            ft.Text(
-                "The card has no amounts. On a phone, Share opens the system sheet. "
-                "On web and desktop the picture is saved and the path is shown.",
-                size=12,
-                color=MUTED,
-            ),
+            self._kicker(self._t("share_card")),
+            ft.Text(self._t("share_help"), size=12, color=MUTED),
             self._choice_chip(
-                "Include counters on the card",
+                self._t("include_counters"),
                 selected=self._share_counters,
                 on_click=self._toggle_share_counters,
             ),
-            self._text_button("Share card", self._share_card),
-            self._text_button("Back", self._back_home),
+            self._text_button(self._t("share_card"), self._share_card),
+            self._text_button(self._t("back"), self._back_home),
         ]
 
     async def _toggle_share_counters(self, _event: ft.Event[ft.Container]) -> None:
@@ -1376,18 +1556,12 @@ class BudgetAnimalApp:
         assert self._body is not None
         self._body.controls = [
             self._wordmark(),
-            self._kicker("Counters"),
-            ft.Text("Before you turn this on", size=22, weight=ft.FontWeight.W_700, color=TEXT),
-            ft.Text(
-                "Counters are optional and off until you say yes. A count can be a drink, "
-                "a cigarette, or anything else you type. That can be health-related data. "
-                "It stays on this device for now. You can turn counters off later, and you "
-                "can delete the tallies. Nothing here rewards drinking or smoking more.",
-                size=15,
-                color=TEXT,
-            ),
-            self._text_button("I understand, turn them on", self._accept_counters),
-            self._text_button("Not now", self._back_settings),
+            self._kicker(self._t("counters")),
+            ft.Text(self._t("counters_consent_title"), size=22, weight=ft.FontWeight.W_700, color=TEXT),
+            ft.Text(self._t("responsible_use"), size=14, weight=ft.FontWeight.W_700, color=AMBER),
+            ft.Text(self._t("counters_consent_body"), size=15, color=TEXT),
+            self._text_button(self._t("consent_yes"), self._accept_counters),
+            self._text_button(self._t("not_now"), self._back_settings),
         ]
 
     async def _accept_counters(self, _event: ft.Event[ft.Control]) -> None:
@@ -1404,16 +1578,12 @@ class BudgetAnimalApp:
         types = await self._ledger.list_counter_types()
         rows: list[ft.Control] = [
             self._wordmark(),
-            self._kicker("Counters"),
-            ft.Text(
-                "One tap on Home adds one, for the night on the date chip. "
-                "This is a tally, not a score.",
-                size=13,
-                color=MUTED,
-            ),
+            self._kicker(self._t("counters")),
+            ft.Text(self._t("responsible_use"), size=13, color=AMBER),
+            ft.Text(self._t("counts_help"), size=13, color=MUTED),
         ]
         if not types:
-            rows.append(ft.Text("None yet. Add beer, a cigarette, or leave it empty.", size=14, color=MUTED))
+            rows.append(ft.Text(self._t("no_counts_yet"), size=14, color=MUTED))
         for item in types:
             rows.append(
                 ft.Row(
@@ -1506,6 +1676,15 @@ class BudgetAnimalApp:
         self.page.update()
 
     def _privacy_copy(self, settings) -> str:
+        if self._lang == "el":
+            if settings.counters_enabled:
+                return "Οι μετρητές είναι ανοιχτοί. Τα σύνολα μένουν σε αυτή τη συσκευή."
+            if settings.counters_consented:
+                return "Οι μετρητές είναι κλειστοί. Τα αποθηκευμένα σύνολα μένουν μέχρι να τα διαγράψεις."
+            return (
+                "Τα έξοδα μένουν σε αυτή τη συσκευή. Οι μετρητές είναι κλειστοί. "
+                "Το άνοιγμα ρωτάει πρώτα, γιατί ένα μέτρημα μπορεί να είναι δεδομένο υγείας."
+            )
         if settings.counters_enabled:
             return (
                 "Counters are on. Tallies stay on this device. "
@@ -1597,16 +1776,17 @@ class BudgetAnimalApp:
         home: HomeSnapshot,
         expenses: list[Expense],
         categories: list[SpendingCategory],
+        pace=None,
     ) -> ft.Control:
         progress = home.month_progress
         color = LEVEL_COLOR[progress.level]
         if progress.limit_cents is None:
-            detail = "No month limit"
+            detail = self._t("no_month_limit")
         else:
             detail = {
-                LimitLevel.OK: "On track",
-                LimitLevel.NEAR: "Near the limit",
-                LimitLevel.OVER: "Over the limit",
+                LimitLevel.OK: self._t("on_track"),
+                LimitLevel.NEAR: self._t("near_limit"),
+                LimitLevel.OVER: self._t("over_limit"),
             }[progress.level]
         totals: dict[str, int] = {}
         for expense in expenses:
@@ -1633,9 +1813,9 @@ class BudgetAnimalApp:
                 )
             )
         if not rows:
-            rows.append(ft.Text("Nothing logged this month yet.", size=13, color=MUTED))
+            rows.append(ft.Text(self._t("empty_home"), size=13, color=MUTED))
         body: list[ft.Control] = [
-            self._kicker(month_label(home.month_year, home.month)),
+            self._kicker(month_label(home.month_year, home.month, self._lang)),
             ft.Text(
                 format_eur(progress.spent_cents),
                 style=ft.TextStyle(size=40, weight=ft.FontWeight.W_700, color=color),
@@ -1654,6 +1834,49 @@ class BudgetAnimalApp:
             )
             body.append(ft.ProgressBar(value=fraction, color=color, bgcolor="#2A2636", bar_height=8))
             body.append(ft.Text(detail, size=12, color=color))
+        if pace is not None:
+            pace_color = LEVEL_COLOR[pace.pace_level if pace.pace_level != LimitLevel.NONE else LimitLevel.OK]
+            pace_label = {
+                LimitLevel.OK: self._t("pace_ok"),
+                LimitLevel.NEAR: self._t("pace_fast"),
+                LimitLevel.OVER: self._t("pace_over"),
+                LimitLevel.NONE: self._t("pace"),
+            }[pace.pace_level]
+            body.append(self._kicker(self._t("pace")))
+            if pace.expected_cents is not None:
+                expected_fraction = bar_fraction(pace.spent_cents, pace.limit_cents) or 0
+                body.append(
+                    ft.ProgressBar(
+                        value=min(1.0, pace.day / pace.days_in_month),
+                        color="#3DFFE0",
+                        bgcolor="#2A2636",
+                        bar_height=6,
+                    )
+                )
+                body.append(
+                    ft.ProgressBar(
+                        value=expected_fraction,
+                        color=pace_color,
+                        bgcolor="#2A2636",
+                        bar_height=8,
+                    )
+                )
+                body.append(
+                    ft.Text(
+                        f"{self._t('expected_today')} {format_eur(pace.expected_cents)} · {pace_label}",
+                        size=12,
+                        color=pace_color,
+                    )
+                )
+            if pace.daily_allowance_cents is not None:
+                body.append(
+                    ft.Text(
+                        f"{self._t('daily_allowance')} {format_eur(pace.daily_allowance_cents)} · "
+                        f"{self._t('remaining_days')} {pace.remaining_days}",
+                        size=12,
+                        color=TEXT,
+                    )
+                )
         body.append(ft.Container(height=4))
         body.extend(rows)
         return ft.Container(
@@ -1671,7 +1894,7 @@ class BudgetAnimalApp:
     def _new_category_tile(self) -> ft.Container:
         return ft.Container(
             width=104,
-            height=74,
+            height=76,
             border_radius=ft.BorderRadius.all(18),
             bgcolor=SURFACE,
             border=ft.Border.all(1, MINT),
@@ -1686,7 +1909,7 @@ class BudgetAnimalApp:
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text("+", size=26, weight=ft.FontWeight.W_600, color=MINT),
-                    ft.Text("New", size=12, weight=ft.FontWeight.W_600, color=MINT),
+                    ft.Text(self._t("new"), size=12, weight=ft.FontWeight.W_600, color=MINT),
                 ],
             ),
         )
@@ -1696,7 +1919,7 @@ class BudgetAnimalApp:
         accent = category.color
         return ft.Container(
             width=104,
-            height=74,
+            height=76,
             border_radius=ft.BorderRadius.all(18),
             bgcolor=ft.Colors.with_opacity(0.16, accent) if selected else SURFACE,
             border=ft.Border.all(1.5 if selected else 1, accent if selected else LINE),
@@ -1724,7 +1947,7 @@ class BudgetAnimalApp:
     def _amount_chip(self, euros: int, accent: str) -> ft.Container:
         return ft.Container(
             width=100,
-            height=48,
+            height=52,
             border_radius=ft.BorderRadius.all(16),
             bgcolor=SURFACE,
             border=ft.Border.all(1, LINE),
@@ -1809,41 +2032,81 @@ class BudgetAnimalApp:
             ),
         )
 
-    def _category_admin_row(self, category: SpendingCategory, index: int, count: int) -> ft.Control:
+    def _category_admin_row(
+        self,
+        category: SpendingCategory,
+        index: int,
+        count: int,
+        cents: int = 0,
+        percent: int = 0,
+    ) -> ft.Control:
+        limit = category.month_limit_cents
+        badge = None
+        bar_color = category.color
+        fraction = min(1.0, percent / 100) if percent else 0
+        if limit:
+            fraction = min(1.0, cents / limit) if limit else 0
+            if cents >= limit:
+                badge = self._t("over_limit")
+                bar_color = OVER
+            elif cents * 10 >= limit * 8:
+                badge = self._t("near_limit")
+                bar_color = AMBER
+        header = ft.Row(
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Text(category.emoji, size=20),
+                ft.Text(category.name, expand=True, color=TEXT, weight=ft.FontWeight.W_600),
+                ft.Text("🌙" if category.kind == NIGHT else "☀️", size=16),
+                ft.Text(f"{percent}%", size=13, weight=ft.FontWeight.W_700, color=category.color),
+            ],
+        )
+        actions = ft.Row(
+            alignment=ft.MainAxisAlignment.END,
+            controls=[
+                ft.IconButton(
+                    icon=ft.Icons.KEYBOARD_ARROW_UP,
+                    icon_color=MUTED if index == 0 else TEXT,
+                    on_click=self._move_category(category.id, -1),
+                    tooltip="Move up",
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.KEYBOARD_ARROW_DOWN,
+                    icon_color=MUTED if index == count - 1 else TEXT,
+                    on_click=self._move_category(category.id, 1),
+                    tooltip="Move down",
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.EDIT,
+                    icon_color=MINT,
+                    on_click=self._open_category(category),
+                    tooltip="Edit",
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.DELETE_OUTLINE,
+                    icon_color=OVER,
+                    on_click=self._remove_category(category.id),
+                    tooltip="Delete",
+                ),
+            ],
+        )
+        detail_bits = [f"{format_eur(cents)} · {percent}% {self._t('of_month')}"]
+        if badge:
+            detail_bits.append(badge)
+        if limit:
+            detail_bits.append(f"{format_eur(cents)} / {format_eur(limit)}")
         return ft.Container(
             bgcolor=SURFACE,
             border_radius=ft.BorderRadius.all(16),
-            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-            content=ft.Row(
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            border=ft.Border.all(1, LINE),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            content=ft.Column(
+                spacing=6,
                 controls=[
-                    ft.Text(category.emoji, size=20),
-                    ft.Text(category.name, expand=True, color=TEXT, weight=ft.FontWeight.W_600),
-                    ft.Text("🌙" if category.kind == NIGHT else "☀️", size=16),
-                    ft.IconButton(
-                        icon=ft.Icons.KEYBOARD_ARROW_UP,
-                        icon_color=MUTED if index == 0 else TEXT,
-                        on_click=self._move_category(category.id, -1),
-                        tooltip="Move up",
-                    ),
-                    ft.IconButton(
-                        icon=ft.Icons.KEYBOARD_ARROW_DOWN,
-                        icon_color=MUTED if index == count - 1 else TEXT,
-                        on_click=self._move_category(category.id, 1),
-                        tooltip="Move down",
-                    ),
-                    ft.IconButton(
-                        icon=ft.Icons.EDIT,
-                        icon_color=MINT,
-                        on_click=self._open_category(category),
-                        tooltip="Edit",
-                    ),
-                    ft.IconButton(
-                        icon=ft.Icons.DELETE_OUTLINE,
-                        icon_color=OVER,
-                        on_click=self._remove_category(category.id),
-                        tooltip="Delete",
-                    ),
+                    header,
+                    actions,
+                    ft.ProgressBar(value=fraction, color=bar_color, bgcolor="#2A2636", bar_height=8),
+                    ft.Text(" · ".join(detail_bits), size=12, color=OVER if badge == self._t("over_limit") else MUTED),
                 ],
             ),
         )
@@ -1889,7 +2152,8 @@ class BudgetAnimalApp:
 
     def _choice_chip(self, label: str, *, selected: bool, on_click) -> ft.Container:
         return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=12),
+            height=44,
             border_radius=ft.BorderRadius.all(16),
             bgcolor=ft.Colors.with_opacity(0.16, MINT) if selected else SURFACE,
             border=ft.Border.all(1.5 if selected else 1, MINT if selected else LINE),
@@ -1906,8 +2170,8 @@ class BudgetAnimalApp:
                 spacing=6,
                 controls=[
                     ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=MINT),
-                    ft.Text("Nothing logged yet", size=18, weight=ft.FontWeight.W_700, color=TEXT),
-                    ft.Text("The night is young.", size=13, color=MUTED),
+                    ft.Text(self._t("nothing_logged"), size=18, weight=ft.FontWeight.W_700, color=TEXT),
+                    ft.Text(self._t("night_young"), size=13, color=MUTED),
                 ],
             ),
         )
@@ -1937,7 +2201,7 @@ class BudgetAnimalApp:
                         ),
                     ],
                 ),
-                ft.Text("Log a round before you forget it.", size=13, color=MUTED),
+                ft.Text(self._t("tagline"), size=13, color=MUTED),
                 ft.Container(
                     height=2,
                     border_radius=ft.BorderRadius.all(2),
@@ -2012,11 +2276,11 @@ class BudgetAnimalApp:
             elevation=0,
             label_behavior=ft.NavigationBarLabelBehavior.ALWAYS_SHOW,
             destinations=[
-                ft.NavigationBarDestination(icon=ft.Icons.HOME, label="Home"),
-                ft.NavigationBarDestination(icon=ft.Icons.SAVINGS, label="Plans"),
-                ft.NavigationBarDestination(icon=ft.Icons.CATEGORY, label="Categories"),
-                ft.NavigationBarDestination(icon=ft.Icons.RECEIPT_LONG, label="History"),
-                ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings"),
+                ft.NavigationBarDestination(icon=ft.Icons.HOME, label=self._t("home")),
+                ft.NavigationBarDestination(icon=ft.Icons.SAVINGS, label=self._t("plans")),
+                ft.NavigationBarDestination(icon=ft.Icons.CATEGORY, label=self._t("categories")),
+                ft.NavigationBarDestination(icon=ft.Icons.RECEIPT_LONG, label=self._t("history")),
+                ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label=self._t("settings")),
             ],
             on_change=self._on_nav,
         )
@@ -2033,7 +2297,7 @@ class BudgetAnimalApp:
                 bgcolor="#221C2E",
                 behavior=ft.SnackBarBehavior.FLOATING,
                 margin=ft.Margin.only(left=16, right=16, bottom=96),
-                duration=ft.Duration(milliseconds=4200),
+                duration=ft.Duration(milliseconds=5000),
                 persist=False,
                 action="Undo" if undo else None,
                 on_action=_on_action if undo else None,
@@ -2064,6 +2328,464 @@ class BudgetAnimalApp:
             return
         self._error.value = message
         self._error.visible = bool(message)
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return t(self._lang, key, **kwargs)
+
+    def _load_ui_language(self) -> str:
+        path = ui_prefs_path(self.store_path)
+        try:
+            payload = __import__("json").loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "en"
+        language = str(payload.get("language", "en"))
+        return language if language in {"en", "el"} else "en"
+
+    def _save_ui_language(self, language: str) -> None:
+        path = ui_prefs_path(self.store_path)
+        try:
+            atomic_write_bytes(path, f'{{"language": "{language}"}}\n'.encode("utf-8"))
+        except OSError:
+            return
+
+    def _launch_blob(self) -> str:
+        parts = [
+            str(getattr(self.page, "route", "") or ""),
+            str(getattr(self.page, "url", "") or ""),
+            str(getattr(self.page, "query", "") or ""),
+        ]
+        return " ".join(parts).lower()
+
+    def _launch_tab(self) -> int | None:
+        blob = self._launch_blob()
+        mapping = {
+            "tab=home": 0,
+            "tab=plans": 1,
+            "tab=categories": 2,
+            "tab=history": 3,
+            "tab=settings": 4,
+        }
+        for needle, index in mapping.items():
+            if needle in blob:
+                return index
+        return None
+
+    def _notice_banner(self, message: str) -> ft.Control:
+        return ft.Container(
+            padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+            border_radius=ft.BorderRadius.all(16),
+            bgcolor=SURFACE,
+            border=ft.Border.all(1, AMBER),
+            content=ft.Text(message, size=13, color=AMBER),
+        )
+
+    def _filter_history(self, expenses: list[Expense]) -> list[Expense]:
+        query = self._history_query.strip().casefold()
+        kept: list[Expense] = []
+        for expense in expenses:
+            category = self._categories.get(expense.category_id)
+            kind = category.kind if category is not None else DAILY
+            name = category.name if category is not None else ""
+            if self._history_kind in {NIGHT, DAILY} and kind != self._history_kind:
+                continue
+            if self._history_category and expense.category_id != self._history_category:
+                continue
+            haystack = f"{expense.note} {name}".casefold()
+            if query and query not in haystack:
+                continue
+            kept.append(expense)
+        return kept
+
+    def _on_history_search(self, event: ft.Event[ft.TextField]) -> None:
+        self._history_query = event.control.value or ""
+
+        async def _refresh() -> None:
+            await self._show_history()
+            self.page.update()
+
+        self.page.run_task(_refresh)
+
+    def _set_history_kind(self, kind: str):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            self._history_kind = kind
+            if kind == "all":
+                self._history_category = ""
+            await self._show_history()
+            self.page.update()
+
+        return _on_click
+
+    def _set_history_category(self, category_id: str):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            self._history_category = "" if self._history_category == category_id else category_id
+            await self._show_history()
+            self.page.update()
+
+        return _on_click
+
+    async def _goto_plans(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._open_tab(1)
+        self.page.update()
+
+    def _set_encryption(self, enabled: bool):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            await self._patch_settings(encryption_enabled=enabled)
+            await self._show_settings()
+            self.page.update()
+
+        return _on_click
+
+    def _show_pin_lock(self) -> None:
+        remaining = self._pin.locked_remaining()
+        self._pin_field = self._field(self._t("pin_hint"), password=True, can_reveal_password=True)
+        message = self._t("pin_locked", seconds=remaining) if remaining else self._t("enter_pin")
+        self.page.navigation_bar = None
+        self.page.controls.clear()
+        self.page.add(
+            ft.SafeArea(
+                content=ft.Container(
+                    padding=ft.Padding.all(24),
+                    content=ft.Column(
+                        spacing=14,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            self._wordmark(),
+                            ft.Text(message, size=20, weight=ft.FontWeight.W_700, color=TEXT),
+                            self._pin_field,
+                            self._text_button(self._t("unlock"), self._try_unlock),
+                            self._text_button(self._t("forgot_pin"), self._show_forgot_pin),
+                            ft.Text("", size=13, color=OVER, key="pin-error"),
+                        ],
+                    ),
+                )
+            )
+        )
+        self.page.update()
+
+    async def _try_unlock(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        pin = self._pin_field.value or ""
+        remaining = self._pin.locked_remaining()
+        if remaining:
+            self._toast(self._t("pin_locked", seconds=remaining))
+            return
+        if self._pin.unlock(pin):
+            self._unlocked = True
+            self.page.controls.clear()
+            await self._boot()
+            self.page.update()
+            return
+        remaining = self._pin.locked_remaining()
+        self._toast(self._t("pin_locked", seconds=remaining) if remaining else self._t("pin_wrong"))
+        self._show_pin_lock()
+
+    async def _open_pin_setup(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "pin-setup"
+        self._pin_new = self._field(self._t("set_pin"), password=True, can_reveal_password=True)
+        self._pin_confirm_field = self._field(self._t("confirm_pin"), password=True, can_reveal_password=True)
+        rows: list[ft.Control] = [
+            self._wordmark(),
+            self._kicker(self._t("pin_lock")),
+            self._pin_new,
+            self._pin_confirm_field,
+        ]
+        if self._pin.enabled():
+            self._pin_current_field = self._field(self._t("current_pin"), password=True, can_reveal_password=True)
+            rows.insert(2, self._pin_current_field)
+        rows.extend(
+            [
+                self._text_button(self._t("save"), self._save_pin),
+                self._text_button(self._t("back"), self._back_settings),
+            ]
+        )
+        assert self._body is not None
+        self._body.controls = rows
+        self.page.update()
+
+    async def _save_pin(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        new_pin = self._pin_new.value or ""
+        confirm = self._pin_confirm_field.value or ""
+        current = None
+        if self._pin.enabled():
+            current = getattr(self, "_pin_current_field", None)
+            current = current.value if current is not None else ""
+        if new_pin != confirm:
+            self._toast(self._t("pin_wrong"))
+            return
+        try:
+            self._pin.set_pin(new_pin, current=current)
+        except PinError as exc:
+            self._toast(str(exc))
+            return
+        self._toast(self._t("pin_saved"))
+        await self._show_settings()
+        self.page.update()
+
+    async def _open_pin_disable(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "pin-disable"
+        self._pin_current_field = self._field(self._t("current_pin"), password=True, can_reveal_password=True)
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker(self._t("disable_pin")),
+            self._pin_current_field,
+            self._text_button(self._t("disable_pin"), self._disable_pin),
+            self._text_button(self._t("back"), self._back_settings),
+        ]
+        self.page.update()
+
+    async def _disable_pin(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        try:
+            self._pin.disable(self._pin_current_field.value or "")
+        except PinError as exc:
+            self._toast(str(exc))
+            return
+        self._toast(self._t("pin_removed"))
+        await self._show_settings()
+        self.page.update()
+
+    async def _withdraw_consent(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        try:
+            await self._ledger.withdraw_counter_consent()
+        except Exception:
+            self._toast("Couldn't save that.")
+            return
+        await self._show_settings()
+        self.page.update()
+
+    async def _export_data(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        try:
+            json_path, csv_path = await export_personal_data(self._ledger, self.store_path.parent / "exports")
+        except Exception:
+            self._toast("Couldn't export.")
+            return
+        self._toast(f"{self._t('exported')} {json_path.name}, {csv_path.name}")
+
+    async def _open_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "wipe"
+        self._wipe_field = self._field("DELETE / ΔΙΑΓΡΑΦΗ", value=self._wipe_draft)
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker(self._t("delete_all")),
+            ft.Text(self._t("delete_confirm_help"), size=14, color=MUTED),
+            self._wipe_field,
+            self._text_button(self._t("erase"), self._confirm_wipe),
+            self._text_button(self._t("cancel"), self._back_settings),
+        ]
+        self.page.update()
+
+    async def _confirm_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        typed = self._wipe_field.value or ""
+        try:
+            await erase_all_data(self._ledger, typed)
+        except ExpenseError as exc:
+            self._toast(str(exc))
+            return
+        self._wipe_draft = ""
+        self._toast(self._t("erased"))
+        await self._show_home()
+        self.page.update()
+
+    async def _show_privacy(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "privacy"
+        policy = _privacy_text(self._lang)
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker(self._t("privacy_policy")),
+            ft.Text(policy, size=13, color=TEXT, selectable=True),
+            self._text_button(self._t("back"), self._back_settings),
+        ]
+        self.page.update()
+
+    def _add_expense_button(self) -> ft.Control:
+        return ft.Container(
+            height=48,
+            border_radius=ft.BorderRadius.all(16),
+            bgcolor=MINT,
+            alignment=ft.Alignment.CENTER,
+            ink=True,
+            on_click=self._focus_add_expense,
+            content=ft.Text(self._t("add_expense"), size=16, weight=ft.FontWeight.W_700, color=INK),
+        )
+
+    async def _focus_add_expense(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        if self._amount_field is not None:
+            self._amount_field.focus()
+            self.page.update()
+
+    async def _show_onboarding(self) -> None:
+        self._screen = "onboarding"
+        if self._body is None:
+            self._body = ft.Column(
+                spacing=16,
+                scroll=ft.ScrollMode.AUTO,
+                expand=True,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            )
+        if self._onboarding_step <= 1:
+            self._body.controls = [
+                self._wordmark(),
+                ft.Text(self._t("onboarding_welcome"), size=26, weight=ft.FontWeight.W_700, color=TEXT),
+                ft.Text(self._t("onboarding_step1"), size=15, color=TEXT),
+                ft.Text(f"{self._t('night_chip')}    {self._t('daily_chip')}", size=16, color=MINT),
+                ft.Text(self._t("responsible_use"), size=13, color=AMBER),
+                self._text_button(self._t("next"), self._onboarding_next),
+                self._text_button(self._t("skip"), self._onboarding_skip),
+            ]
+        else:
+            month_default = _amount_text(DEFAULT_MONTH_LIMIT_CENTS)
+            night_default = _amount_text(DEFAULT_NIGHT_LIMIT_CENTS)
+            self._onboard_month_field = self._field(self._t("month_limit"), value=self._onboard_month or month_default)
+            self._onboard_night_field = self._field(self._t("night_limit"), value=self._onboard_night or night_default)
+            self._body.controls = [
+                self._wordmark(),
+                ft.Text(self._t("onboarding_limits"), size=26, weight=ft.FontWeight.W_700, color=TEXT),
+                ft.Text(self._t("onboarding_step2"), size=15, color=TEXT),
+                self._onboard_month_field,
+                self._onboard_night_field,
+                self._text_button(self._t("start"), self._onboarding_finish),
+                self._text_button(self._t("skip"), self._onboarding_skip),
+            ]
+        self.page.update()
+
+    async def _onboarding_next(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._onboarding_step = 2
+        await self._show_onboarding()
+
+    async def _onboarding_skip(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._complete_onboarding(apply_defaults=True)
+
+    async def _onboarding_finish(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        month_raw = getattr(self, "_onboard_month_field", None)
+        night_raw = getattr(self, "_onboard_night_field", None)
+        try:
+            month = parse_limit_to_cents(month_raw.value or "") if month_raw is not None else DEFAULT_MONTH_LIMIT_CENTS
+            night = parse_limit_to_cents(night_raw.value or "") if night_raw is not None else DEFAULT_NIGHT_LIMIT_CENTS
+        except ExpenseError as exc:
+            self._toast(str(exc))
+            return
+        current = await self._ledger.settings()
+        await self._ledger.save_settings(
+            replace(
+                current,
+                month_limit_cents=month if month is not None else DEFAULT_MONTH_LIMIT_CENTS,
+                night_limit_cents=night if night is not None else DEFAULT_NIGHT_LIMIT_CENTS,
+                onboarding_completed=True,
+            )
+        )
+        await self._enter_home_after_onboarding()
+
+    async def _complete_onboarding(self, *, apply_defaults: bool) -> None:
+        current = await self._ledger.settings()
+        changes: dict[str, object] = {"onboarding_completed": True}
+        if apply_defaults:
+            if current.month_limit_cents is None:
+                changes["month_limit_cents"] = DEFAULT_MONTH_LIMIT_CENTS
+            if current.night_limit_cents is None:
+                changes["night_limit_cents"] = DEFAULT_NIGHT_LIMIT_CENTS
+        await self._ledger.save_settings(replace(current, **changes))
+        await self._enter_home_after_onboarding()
+
+    async def _enter_home_after_onboarding(self) -> None:
+        self._nav = self._build_nav()
+        self.page.navigation_bar = self._nav
+        await self._show_home()
+        self.page.update()
+
+    async def _replay_onboarding(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._onboarding_step = 1
+        self.page.navigation_bar = None
+        self._nav = None
+        await self._show_onboarding()
+
+    async def _show_forgot_pin(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._pin_recovery = True
+        self._wipe_field = self._field("DELETE / ΔΙΑΓΡΑΦΗ")
+        self.page.controls.clear()
+        self.page.add(
+            ft.SafeArea(
+                content=ft.Container(
+                    padding=ft.Padding.all(24),
+                    content=ft.Column(
+                        spacing=14,
+                        controls=[
+                            self._wordmark(),
+                            ft.Text(self._t("forgot_pin"), size=22, weight=ft.FontWeight.W_700, color=TEXT),
+                            ft.Text(self._t("forgot_pin_help"), size=14, color=MUTED),
+                            self._wipe_field,
+                            self._text_button(self._t("erase"), self._confirm_pin_wipe),
+                            self._text_button(self._t("back"), self._back_to_pin_lock),
+                        ],
+                    ),
+                )
+            )
+        )
+        self.page.update()
+
+    async def _back_to_pin_lock(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._pin_recovery = False
+        self._show_pin_lock()
+
+    async def _confirm_pin_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        typed = self._wipe_field.value or ""
+        try:
+            await erase_all_data(self._ledger, typed)
+        except ExpenseError as exc:
+            self._toast(str(exc))
+            return
+        self._pin.clear()
+        self._unlocked = True
+        self._pin_recovery = False
+        self.page.controls.clear()
+        await self._boot()
+        self.page.update()
+
+    async def _show_terms(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._show_legal("terms", "TERMS_OF_USE.md")
+
+    async def _show_support(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._show_legal("support", "SUPPORT.md")
+
+    async def _show_legal(self, title_key: str, filename: str) -> None:
+        self._screen = title_key
+        text = _doc_text(filename, self._lang)
+        assert self._body is not None
+        self._body.controls = [
+            self._wordmark(),
+            self._kicker(self._t(title_key)),
+            ft.Text(text, size=13, color=TEXT, selectable=True),
+            self._text_button(self._t("back"), self._back_settings),
+        ]
+        self.page.update()
+
+
+def _doc_text(filename: str, language: str) -> str:
+    path = Path(__file__).resolve().parent.parent / "docs" / filename
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return "This document is stored on this device."
+    if language == "el" and "## Ελληνικά" in text:
+        return text.split("## Ελληνικά", 1)[1].strip()
+    if "## English" in text:
+        english = text.split("## English", 1)[1]
+        return english.split("## Ελληνικά", 1)[0].strip()
+    return text
+
+
+def _privacy_text(language: str) -> str:
+    path = Path(__file__).resolve().parent.parent / "docs" / "PRIVACY_POLICY.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return "Local-first. No telemetry. Data stays on this device."
+    if language == "el" and "## Ελληνικά" in text:
+        return text.split("## Ελληνικά", 1)[1].strip()
+    if "## English" in text:
+        english = text.split("## English", 1)[1]
+        return english.split("## Ελληνικά", 1)[0].strip()
+    return text
 
 
 def _amount_text(cents: int) -> str:

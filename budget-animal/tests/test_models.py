@@ -29,7 +29,7 @@ def test_default_categories_keep_the_original_ids():
 
 
 def test_quick_amounts_are_whole_euros():
-    assert QUICK_AMOUNT_EUROS == (5, 10, 15, 20, 30, 50)
+    assert QUICK_AMOUNT_EUROS == (5, 8, 10, 15, 20)
 
 
 @pytest.mark.parametrize(

@@ -83,7 +83,7 @@ BUDGET_ANIMAL_STORE=/tmp/expenses.json flet run
 
 A phone preview still runs Python on the computer, so the file stays on the computer. Nothing is sent to a server. The storage calls go through `BudgetRepository` in `budget_animal/repository.py`, which a later Supabase implementation can replace without rewriting the screens.
 
-Opening an older file rewrites it as version 3. A version 1 round is placed on the night that contains its timestamp, using 06:00 only for that migration (02:15 still belongs to the previous evening). New rounds use the date chip instead of an end hour. Built-in nightlife categories (drinks, entry, taxi, and names like shots or club) become Night out. Food, other, and anything else become Daily. You can change the type later.
+Opening an older file rewrites it as version 4. Writes are atomic, keep a `.bak` copy, and recover if the main JSON is damaged. Optional Fernet encryption and an optional PIN live beside the store. A version 1 round is placed on the night that contains its timestamp, using 06:00 only for that migration (02:15 still belongs to the previous evening). New rounds use the date chip instead of an end hour. Built-in nightlife categories (drinks, entry, taxi, and names like shots or club) become Night out. Food, other, and anything else become Daily. You can change the type later.
 
 ## Layout
 
@@ -97,6 +97,13 @@ budget-animal/
     kinds.py                   # night versus daily, date chip
     ledger.py                  # log, limits, counters
     repository.py              # storage port and JSON file
+    storage.py                 # atomic writes and POSIX modes
+    crypto.py                  # optional Fernet encryption
+    pin.py                     # optional PIN lock
+    pacing.py                  # month pace and daily allowance
+    export.py                  # GDPR JSON/CSV export
+    privacy.py                 # consent helpers and erasure
+    i18n.py                    # English and Greek screens
     limits.py                  # 80% and over
     recap.py                   # last-night recap
     comments.py                # English and Greek lines
@@ -104,10 +111,13 @@ budget-animal/
     reminders.py               # noon-after reminder
     display.py                 # night headings
     paths.py                   # where the file lives
+  docs/
+    PRIVACY_POLICY.md
+    DATA_PROCESSING_RECORD.md
   tests/
 ```
 
-Chip amounts are €5, €10, €15, €20, €30, and €50. The screen is English. Recap comments can be English or Greek.
+Chip amounts are €5, €8, €10, €15, €20, plus the last amounts you used. The screens follow English or Ελληνικά.
 
 The bottom bar has Home, Plans, Categories, History, and Settings. Home is this month: the total of every category, the month limit (green, orange from 80%, red when it is passed), a breakdown, and the tiles you tap to log a round. A date chip sits on the entry. Before noon, a night-out category defaults to last night. From noon, it defaults to tonight. A daily category defaults to today. One tap flips that pair. Other date picks a calendar day. Logging stays one or two taps.
 
@@ -117,7 +127,9 @@ Plans: the night limit is night-out only. The month limit is everything. Tonight
 
 Categories: each one is Night out (moon) or Daily (sun), chosen when you create or edit it. Deleting a category that already has rounds archives it.
 
-Settings: language for the recap comment, notifications, privacy and counters, and the data file under Advanced. There is no night-end hour.
+Settings: language, limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export, typed delete-all, the privacy policy, and the app version. There is no night-end hour.
+
+Home shows month pace against a linear day-of-month budget and a daily allowance for the days left. History has live search, night/daily chips, and a five-second undo. Categories show each share of the month and an optional category limit.
 
 ## Counters
 

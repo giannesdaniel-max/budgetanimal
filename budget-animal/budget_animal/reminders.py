@@ -1,7 +1,7 @@
 """When a next-morning reminder should fire.
 
 The operating system delivers it. Web and desktop do not schedule one.
-A built Android or iOS app does, through flet-notifications.
+A built phone app does, through flet-notifications.
 """
 
 from __future__ import annotations

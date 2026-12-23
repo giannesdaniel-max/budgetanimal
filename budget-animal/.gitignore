@@ -13,6 +13,18 @@ dist/
 !.env.example
 *.pem
 *.key
+*.bak
+*.tmp
+*.corrupt
+*.pin.json
+*.ui.json
 secrets.json
 credentials.json
 service-account*.json
+
+# Local stores, exports, and generated share cards
+expenses.json
+data/
+exports/
+cards/
+local/

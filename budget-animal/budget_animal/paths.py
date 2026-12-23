@@ -17,3 +17,7 @@ def default_store_path() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
     base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
     return base / "budget-animal" / "expenses.json"
+
+
+def ui_prefs_path(store_path: Path) -> Path:
+    return Path(store_path).with_name(Path(store_path).name + ".ui.json")

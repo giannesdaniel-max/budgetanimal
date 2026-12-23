@@ -52,7 +52,7 @@ def test_roundtrip_is_newest_night_first_and_reloads(tmp_path: Path):
 
     assert asyncio.run(scenario()) == (["late", "early"], ["late", "early"])
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 3
+    assert payload["version"] == 4
     assert [item["id"] for item in payload["categories"]] == [
         "drinks",
         "entry",
@@ -97,20 +97,20 @@ def test_version_1_file_migrates_a_two_am_round_onto_the_previous_night(tmp_path
     assert expenses[0].night_date == date(2026, 12, 16)
     assert expenses[0].note == "one more"
     migrated = json.loads(path.read_text(encoding="utf-8"))
-    assert migrated["version"] == 3
+    assert migrated["version"] == 4
     assert migrated["expenses"][0]["category_id"] == "drinks"
     assert migrated["expenses"][0]["night_date"] == "2026-12-16"
 
 
-def test_corrupt_file_is_not_overwritten(tmp_path: Path):
+def test_corrupt_file_recovers_without_crashing(tmp_path: Path):
     path = tmp_path / "expenses.json"
     path.write_text("{", encoding="utf-8")
     repo = JsonFileBudgetRepository(path, tz=timezone.utc)
 
-    with pytest.raises(RepositoryError, match="not valid JSON"):
-        asyncio.run(repo.list_expenses())
-
-    assert path.read_text(encoding="utf-8") == "{"
+    expenses = asyncio.run(repo.list_expenses())
+    assert expenses == []
+    assert repo.recovery_notice
+    assert (tmp_path / "expenses.json.corrupt").read_text(encoding="utf-8") == "{"
 
 
 def test_duplicate_id_is_rejected_and_the_file_stays(tmp_path: Path):

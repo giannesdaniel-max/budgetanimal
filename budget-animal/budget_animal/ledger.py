@@ -20,8 +20,10 @@ from budget_animal.models import (
     new_counter_type,
     new_expense,
     parse_limit_to_cents,
+    utc_now_iso,
 )
-from budget_animal.repository import BudgetRepository
+from budget_animal.pacing import PaceSnapshot, category_share, month_pace
+from budget_animal.repository import BudgetRepository, document_payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,10 @@ class Ledger:
     def __init__(self, repository: BudgetRepository, tz: tzinfo | None = None) -> None:
         self._repository = repository
         self._tz = tz or datetime.now().astimezone().tzinfo or timezone.utc
+
+    @property
+    def recovery_notice(self) -> str | None:
+        return getattr(self._repository, "recovery_notice", None)
 
     async def log(
         self,
@@ -128,6 +134,7 @@ class Ledger:
             created_at=existing.created_at,
             night_date=night_date,
             expense_id=existing.id,
+            updated_at=moment,
         )
         warnings = await self._warnings_for(updated, previous=existing, settings=settings)
         await self._repository.update_expense(updated)
@@ -163,6 +170,41 @@ class Ledger:
 
     async def settings(self) -> Settings:
         return await self._repository.get_settings()
+
+    async def pace(self, *, now: datetime | None = None) -> PaceSnapshot:
+        moment = now or datetime.now(timezone.utc)
+        local = moment.astimezone(self._tz)
+        settings = await self._repository.get_settings()
+        expenses = await self._repository.list_expenses()
+        spent = _sum_month(expenses, local.year, local.month)
+        return month_pace(today=local.date(), spent_cents=spent, limit_cents=settings.month_limit_cents)
+
+    async def category_breakdown(self, *, now: datetime | None = None) -> list[tuple[SpendingCategory, int, int]]:
+        """Active categories with month cents and percent of the month."""
+
+        moment = now or datetime.now(timezone.utc)
+        local = moment.astimezone(self._tz)
+        expenses = await self._repository.list_expenses()
+        categories = [item for item in await self._repository.list_categories() if not item.archived]
+        totals: dict[str, int] = {}
+        for expense in expenses:
+            if expense.night_date.year == local.year and expense.night_date.month == local.month:
+                totals[expense.category_id] = totals.get(expense.category_id, 0) + expense.amount_cents
+        month_total = sum(totals.values())
+        return [
+            (category, totals.get(category.id, 0), category_share(totals.get(category.id, 0), month_total))
+            for category in categories
+        ]
+
+    async def recent_amounts(self, *, limit: int = 3) -> list[int]:
+        seen: list[int] = []
+        for expense in await self._repository.list_expenses():
+            euros_cents = expense.amount_cents
+            if euros_cents not in seen:
+                seen.append(euros_cents)
+            if len(seen) >= limit:
+                break
+        return seen
 
     async def home(self, *, now: datetime | None = None) -> HomeSnapshot:
         moment = now or datetime.now(timezone.utc)
@@ -203,7 +245,8 @@ class Ledger:
     async def save_settings(self, settings: Settings) -> None:
         _check_stored_limit(settings.night_limit_cents, "Night limit")
         _check_stored_limit(settings.month_limit_cents, "Month limit")
-        await self._repository.save_settings(settings)
+        stamped = replace(settings, updated_at=utc_now_iso())
+        await self._repository.save_settings(stamped)
 
     async def set_night_plan(self, night: date, raw_amount: str) -> None:
         """Set or clear one night's limit. A blank amount clears the plan."""
@@ -212,7 +255,9 @@ class Ledger:
         if limit is None:
             await self._repository.delete_night_plan(night)
             return
-        await self._repository.upsert_night_plan(NightPlan(night=night, limit_cents=limit))
+        await self._repository.upsert_night_plan(
+            NightPlan(night=night, limit_cents=limit, id=f"plan-{night.isoformat()}", updated_at=utc_now_iso())
+        )
 
     async def add_category(
         self,
@@ -221,11 +266,19 @@ class Ledger:
         emoji: str,
         color: str,
         kind: str | None = None,
+        month_limit_cents: int | None = None,
     ) -> SpendingCategory:
         categories = await self._repository.list_categories()
         self._require_unique_name(categories, name, ignore_id=None)
         position = max((category.position for category in categories), default=-1) + 1
-        created = new_category(name=name, emoji=emoji, color=color, position=position, kind=kind)
+        created = new_category(
+            name=name,
+            emoji=emoji,
+            color=color,
+            position=position,
+            kind=kind,
+            month_limit_cents=month_limit_cents,
+        )
         await self._repository.replace_categories([*categories, created])
         return created
 
@@ -237,10 +290,12 @@ class Ledger:
         emoji: str,
         color: str,
         kind: str | None = None,
+        month_limit_cents: int | None | object = ...,
     ) -> SpendingCategory:
         categories = await self._repository.list_categories()
         current = self._find_category(categories, category_id)
         self._require_unique_name(categories, name, ignore_id=category_id)
+        limit = current.month_limit_cents if month_limit_cents is ... else month_limit_cents
         updated = new_category(
             name=name,
             emoji=emoji,
@@ -249,6 +304,7 @@ class Ledger:
             category_id=current.id,
             kind=current.kind if kind is None else kind,
             archived=current.archived,
+            month_limit_cents=limit if isinstance(limit, int) or limit is None else None,
         )
         await self._repository.replace_categories(
             [updated if category.id == category_id else category for category in categories]
@@ -346,25 +402,58 @@ class Ledger:
             None,
         )
         if found is None:
-            entries.append(CounterEntry(id=str(uuid4()), counter_id=counter_id, night=night, count=1))
+            entries.append(
+                CounterEntry(
+                    id=str(uuid4()),
+                    counter_id=counter_id,
+                    night=night,
+                    count=1,
+                    updated_at=utc_now_iso(),
+                )
+            )
             count = 1
         else:
             count = found.count + 1
-            entries = [replace(item, count=count) if item.id == found.id else item for item in entries]
+            entries = [
+                replace(item, count=count, updated_at=utc_now_iso()) if item.id == found.id else item
+                for item in entries
+            ]
         await self._repository.replace_counter_entries(entries)
         return count
 
     async def consent_counters(self) -> Settings:
         current = await self._repository.get_settings()
-        updated = replace(current, counters_consented=True, counters_enabled=True)
+        updated = replace(
+            current,
+            counters_consented=True,
+            counters_enabled=True,
+            consent_timestamp=utc_now_iso(),
+            updated_at=utc_now_iso(),
+        )
         await self._repository.save_settings(updated)
+        return updated
+
+    async def withdraw_counter_consent(self) -> Settings:
+        """GDPR Art. 7/9 withdrawal: hide counters and drop the tallies."""
+
+        current = await self._repository.get_settings()
+        updated = replace(
+            current,
+            counters_consented=False,
+            counters_enabled=False,
+            consent_timestamp=None,
+            updated_at=utc_now_iso(),
+        )
+        await self._repository.save_settings(updated)
+        await self._repository.replace_counter_entries([])
+        await self._repository.replace_counter_types([])
         return updated
 
     async def set_counters_enabled(self, enabled: bool, *, delete_data: bool = False) -> Settings:
         current = await self._repository.get_settings()
         if enabled and not current.counters_consented:
             raise ExpenseError("Counters need a yes first.")
-        updated = replace(current, counters_enabled=enabled)
+        updated = replace(current, counters_enabled=enabled, updated_at=utc_now_iso())
         await self._repository.save_settings(updated)
         if not enabled and delete_data:
             await self._repository.replace_counter_entries([])
@@ -478,6 +567,31 @@ class Ledger:
                 continue
             if category.name.casefold() == cleaned:
                 raise ExpenseError("You already have a category with that name.")
+
+
+    async def export_payload(self) -> dict[str, object]:
+        document = BudgetDocumentView(
+            categories=await self._repository.list_categories(),
+            expenses=await self._repository.list_expenses(),
+            settings=await self._repository.get_settings(),
+            night_plans=await self._repository.list_night_plans(),
+            counter_types=await self._repository.list_counter_types(),
+            counter_entries=await self._repository.list_counter_entries(),
+        )
+        return document_payload(document)  # type: ignore[arg-type]
+
+    async def wipe_all(self) -> None:
+        await self._repository.wipe()
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetDocumentView:
+    categories: list[SpendingCategory]
+    expenses: list[Expense]
+    settings: Settings
+    night_plans: list[NightPlan]
+    counter_types: list[CounterType]
+    counter_entries: list[CounterEntry]
 
 
 def _sum_night(expenses: list[Expense], night: date, categories: list[SpendingCategory]) -> int:

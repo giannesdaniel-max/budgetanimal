@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from budget_animal.recap import NightRecap, card_lines
+
+_MONEY = re.compile(
+    r"(€|\bEUR\b|\beuros?\b|\bευρώ\b|\d+[.,]\d{2})",
+    re.IGNORECASE,
+)
 
 WIDTH = 1080
 HEIGHT = 1920
@@ -33,9 +39,15 @@ def render_story_card(
 ) -> Path:
     """Draw the card. Callers must not pass euro amounts. Counters are opt-in."""
 
-    for line in card_lines(recap, language=language):
-        if "€" in line or line.lower().startswith("eur"):
-            raise ValueError("The share card cannot include money.")
+    drawn = list(card_lines(recap, language=language))
+    title = recap.title_el if language == "el" else recap.title_en
+    drawn.extend([title, recap.comment, recap.night.strftime("%d %b %Y").upper(), "BUDGET ANIMAL"])
+    for item in recap.slices:
+        drawn.append(item.name)
+        drawn.append(f"{item.percent}%")
+    for counter in counters:
+        drawn.append(f"{counter.name}  ×{counter.count}")
+    assert_share_safe(drawn)
 
     image = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(image)
@@ -75,6 +87,14 @@ def render_story_card(
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path, format="PNG")
     return path
+
+
+def assert_share_safe(lines: list[str]) -> None:
+    """Refuse to draw a card that contains currency or a money-looking amount."""
+
+    for line in lines:
+        if _MONEY.search(line or ""):
+            raise ValueError("The share card cannot include money.")
 
 
 def _font(size: int) -> ImageFont.ImageFont:
