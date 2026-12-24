@@ -165,10 +165,12 @@ def test_expense_mapping_roundtrip():
 
 
 def test_category_name_and_emoji_are_required():
-    created = new_category(name=" Shots ", emoji="🥃", color="#ff2e97", position=0, category_id="shots")
+    created = new_category(name=" Shots ", emoji="🥃", color="#aabbcc", position=0, category_id="shots")
     assert created.name == "Shots"
-    assert created.color == "#FF2E97"
+    assert created.color == "#AABBCC"
+    remapped = new_category(name="Shots", emoji="🥃", color="#ff2e97", position=0, category_id="shots")
+    assert remapped.color == "#B8326E"
     with pytest.raises(ExpenseError):
-        new_category(name="  ", emoji="🥃", color="#FF2E97", position=0)
+        new_category(name="  ", emoji="🥃", color="#AABBCC", position=0)
     with pytest.raises(ExpenseError):
-        new_category(name="Shots", emoji="", color="#FF2E97", position=0)
+        new_category(name="Shots", emoji="", color="#AABBCC", position=0)

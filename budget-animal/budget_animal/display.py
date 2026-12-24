@@ -82,8 +82,10 @@ def night_heading(night: date, *, tonight: date, language: str = "en") -> str:
     return f"{_WEEKDAYS[night.weekday()]} {night.day} {_MONTHS[night.month - 1]}"
 
 
-def night_possessive(night: date, *, tonight: date) -> str:
-    heading = night_heading(night, tonight=tonight)
+def night_possessive(night: date, *, tonight: date, language: str = "en") -> str:
+    heading = night_heading(night, tonight=tonight, language=language)
+    if language == "el":
+        return heading
     lowered = heading[0].lower() + heading[1:]
     return f"{lowered}'s"
 
