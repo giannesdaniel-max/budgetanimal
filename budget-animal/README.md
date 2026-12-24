@@ -63,6 +63,27 @@ flet run --android
 
 A QR code is printed in the terminal. On iPhone, scan it with the Camera app. On Android, scan it with the Camera app or a QR scanner. Open the link in the Flet app. The screen updates when you save a file in this project.
 
+## Pin to Windows Taskbar
+
+From the repository root (the folder that contains `budget-animal`), in Windows PowerShell:
+
+```powershell
+cd budget-animal
+powershell -ExecutionPolicy Bypass -File .\scripts\install_shortcut.ps1
+```
+
+The installer writes a Start Menu shortcut named Budget Animal. It launches `.venv\Scripts\pythonw.exe` on `main.py`, so no console window appears. Then open Start, search `Budget Animal`, right-click the result, and choose **Pin to taskbar**.
+
+Add `-Desktop` if you also want a Desktop shortcut. The installer script is ASCII so Windows PowerShell 5.1 can parse it.
+
+Later updates, from the repository root:
+
+```powershell
+git pull
+```
+
+Run the installer again after a pull if the shortcut should pick up a moved folder or a refreshed icon.
+
 ## Tests
 
 ```bash
@@ -90,8 +111,14 @@ Opening an older file rewrites it as version 4. Writes are atomic, keep a `.bak`
 ```
 budget-animal/
   main.py                      # flet run
+  assets/
+    icon.png                   # existing master icon
+    budget_animal.ico          # Windows shortcut icon, converted from icon.png
+  scripts/
+    install_shortcut.ps1       # Start Menu shortcut for the Windows taskbar
   budget_animal/
     app.py                     # screens
+    windows_launch.py          # Windows taskbar identity for the shortcut
     theme.py                   # light and dark palettes
     prefs.py                   # language and theme choice
     models.py                  # euros as cents, categories, counters
