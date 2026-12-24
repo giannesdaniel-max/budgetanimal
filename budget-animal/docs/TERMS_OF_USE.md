@@ -2,7 +2,7 @@
 
 ## English
 
-Budget Animal is a personal spending log. It is not a bank, accountant, or financial adviser. Figures on screen are only what you typed.
+Budget Animal is a personal spending log. It is not a bank, an accountant, or a financial adviser. The figures on screen are only what you typed.
 
 The app is for adults. Optional counts can relate to alcohol or tobacco. Use is **18+**. The product is for personal budget awareness only. It does not encourage drinking or smoking.
 
