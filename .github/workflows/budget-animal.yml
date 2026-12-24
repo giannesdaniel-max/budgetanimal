@@ -2,15 +2,19 @@ name: budget-animal
 
 on:
   push:
-    paths:
-      - "budget-animal/**"
-      - ".github/workflows/budget-animal.yml"
   pull_request:
-    paths:
-      - "budget-animal/**"
-      - ".github/workflows/budget-animal.yml"
 
 jobs:
+  path-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Reject personal Windows user-profile paths
+        run: python .github/scripts/reject_windows_user_paths.py
+
   test:
     runs-on: ubuntu-latest
     defaults:
