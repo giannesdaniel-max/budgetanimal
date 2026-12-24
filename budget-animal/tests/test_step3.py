@@ -199,7 +199,7 @@ def test_story_card_is_a_vertical_png_without_euro_glyphs(tmp_path: Path):
     )
     image = Image.open(path)
     assert image.size == (WIDTH, HEIGHT)
-    assert image.getpixel((10, 8)) == (124, 255, 178)
+    assert image.getpixel((10, 8)) == (158, 220, 138)
     with pytest.raises(ValueError, match="money"):
         render_story_card(replace(recap, comment="That was €40"), tmp_path / "nope.png")
 

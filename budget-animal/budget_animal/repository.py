@@ -432,7 +432,15 @@ def _read_one(path: Path, *, tz: tzinfo, source: str) -> tuple[BudgetDocument, b
         if version == 1:
             return _migrate_v1(path, payload, tz), True, None
         if version in {2, 3, STORE_VERSION}:
-            return _parse_v2(path, payload), version != STORE_VERSION, None
+            document = _parse_v2(path, payload)
+            raw_colors = [
+                str(item.get("color", "")).upper()
+                for item in (payload.get("categories") or [])
+                if isinstance(item, dict)
+            ]
+            parsed_colors = [category.color.upper() for category in document.categories]
+            colors_changed = raw_colors != parsed_colors
+            return document, version != STORE_VERSION or colors_changed, None
     except (RepositoryError, ExpenseError):
         return empty_document(), False, f"The {source} file could not be parsed."
     return empty_document(), False, f"The {source} file uses an unsupported version."
@@ -562,6 +570,25 @@ def _parse_categories(raw: object) -> list[SpendingCategory]:
         seen.add(category.id)
         categories.append(category)
     return categories
+
+
+def migrate_stored_category_colors(categories: list[SpendingCategory]) -> tuple[list[SpendingCategory], bool]:
+    """Rewrite old neon defaults. Custom hex values the person picked stay."""
+
+    from dataclasses import replace
+
+    from budget_animal.theme import canonical_category_color
+
+    changed = False
+    updated: list[SpendingCategory] = []
+    for category in categories:
+        mapped = canonical_category_color(category.color)
+        if mapped != category.color.upper():
+            updated.append(replace(category, color=mapped))
+            changed = True
+        else:
+            updated.append(category)
+    return updated, changed
 
 
 def _parse_expenses(raw: object) -> list[Expense]:

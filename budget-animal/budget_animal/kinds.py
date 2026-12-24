@@ -80,18 +80,34 @@ def last_night_date(now: datetime, tz: tzinfo) -> date:
     return local_now(now, tz).date() - timedelta(days=1)
 
 
-def chip_label(kind: str, chosen: date, today: date) -> str:
+def chip_label(kind: str, chosen: date, today: date, language: str = "en") -> str:
+    greek = language == "el"
     if kind == NIGHT:
         if chosen == today:
-            return "Tonight"
+            return "Απόψε" if greek else "Tonight"
         if chosen == today - timedelta(days=1):
-            return "Last night"
+            return "Χθες βράδυ" if greek else "Last night"
     else:
         if chosen == today:
-            return "Today"
+            return "Σήμερα" if greek else "Today"
         if chosen == today - timedelta(days=1):
-            return "Yesterday"
-    return f"{_WEEKDAYS[chosen.weekday()]} {chosen.day} {_MONTHS[chosen.month - 1]}"
+            return "Χθες" if greek else "Yesterday"
+    weekdays = ("Δευ", "Τρι", "Τετ", "Πεμ", "Παρ", "Σαβ", "Κυρ") if greek else _WEEKDAYS
+    months = (
+        "Ιαν",
+        "Φεβ",
+        "Μαρ",
+        "Απρ",
+        "Μαϊ",
+        "Ιουν",
+        "Ιουλ",
+        "Αυγ",
+        "Σεπ",
+        "Οκτ",
+        "Νοε",
+        "Δεκ",
+    ) if greek else _MONTHS
+    return f"{weekdays[chosen.weekday()]} {chosen.day} {months[chosen.month - 1]}"
 
 
 def alternate_date(kind: str, chosen: date, today: date) -> date:

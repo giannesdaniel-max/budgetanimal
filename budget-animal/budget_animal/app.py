@@ -62,22 +62,29 @@ from budget_animal.reminders import (
     notification_id,
     reminder_moment,
 )
-from budget_animal.paths import default_store_path, ui_prefs_path
-from budget_animal.storage import atomic_write_bytes
+from budget_animal.paths import default_store_path
+from budget_animal.prefs import load_ui_prefs, save_ui_prefs
 from budget_animal.repository import JsonFileBudgetRepository, RepositoryError
 from budget_animal.theme import (
-    BG,
     COLOR_SWATCHES,
-    INK,
-    LEVEL_COLOR,
-    AMBER,
-    LINE,
-    MINT,
-    MUTED,
-    OVER,
-    SURFACE,
-    TEXT,
-    nightlife_theme,
+    DARK,
+    FONT_FAMILY,
+    LIGHT,
+    RADIUS_LG,
+    RADIUS_MD,
+    RADIUS_SM,
+    SPACE_LG,
+    SPACE_MD,
+    SPACE_SM,
+    TYPE_BODY,
+    TYPE_CAPTION,
+    TYPE_DISPLAY,
+    TYPE_SMALL,
+    TYPE_TITLE,
+    app_theme,
+    canonical_category_color,
+    palette_for,
+    resolve_mode,
 )
 
 RECENT_LIMIT = 4
@@ -92,7 +99,10 @@ class BudgetAnimalApp:
         self._ledger = Ledger(self._repo)
         self._pin = PinStore(self.store_path)
         self._unlocked = not self._pin.enabled()
-        self._lang = self._load_ui_language()
+        prefs = load_ui_prefs(self.store_path)
+        self._lang = prefs["language"]
+        self._mode = prefs["theme"]
+        self.p = palette_for(self._mode)
         self.selected_id = "drinks"
         self._history_query = ""
         self._history_kind = "all"
@@ -155,12 +165,18 @@ class BudgetAnimalApp:
             return
         self._recovery_notice = self._ledger.recovery_notice
         settings = await self._ledger.settings()
-        stored_ui = self._load_ui_language()
-        if stored_ui in {"en", "el"} and ui_prefs_path(self.store_path).exists():
-            self._lang = stored_ui
+        from budget_animal.paths import ui_prefs_path
+
+        prefs = load_ui_prefs(self.store_path)
+        if ui_prefs_path(self.store_path).exists():
+            self._lang = prefs["language"]
         else:
             self._lang = settings.comment_language if settings.comment_language in {"en", "el"} else "en"
-        self._save_ui_language(self._lang)
+        launch_theme = self._launch_theme()
+        self._mode = launch_theme or prefs["theme"]
+        self.p = palette_for(self._mode)
+        self._apply_chrome()
+        save_ui_prefs(self.store_path, language=self._lang, theme=self._mode)
 
         self._prepare_notifications()
         if self._launch_wants_last_night():
@@ -182,21 +198,28 @@ class BudgetAnimalApp:
         else:
             if expenses and not settings.onboarding_completed:
                 await self._patch_settings(onboarding_completed=True)
-            start_tab = self._launch_tab()
-            if start_tab:
-                await self._open_tab(start_tab)
+            if "screen=recap" in self._launch_blob():
+                await self._show_recap()
             else:
-                await self._show_home()
+                start_tab = self._launch_tab()
+                if start_tab:
+                    await self._open_tab(start_tab)
+                else:
+                    await self._show_home()
         self.page.add(self._shell())
 
     def _apply_chrome(self) -> None:
         page = self.page
         page.title = "Budget Animal"
-        page.theme_mode = ft.ThemeMode.DARK
-        page.theme = nightlife_theme()
-        page.dark_theme = nightlife_theme()
+        page.theme_mode = ft.ThemeMode.DARK if self._mode == DARK else ft.ThemeMode.LIGHT
+        theme = app_theme(self.p)
+        page.theme = theme
+        page.dark_theme = theme
         page.theme_animation_style = ft.AnimationStyle.no_animation()
-        page.bgcolor = BG
+        page.bgcolor = self.p.bg
+        page.fonts = {
+            FONT_FAMILY: "fonts/Nunito-Regular.ttf",
+        }
         page.padding = ft.Padding.all(0)
         page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
         page.window.width = 420
@@ -235,10 +258,10 @@ class BudgetAnimalApp:
                                 self._t("couldnt_open"),
                                 size=20,
                                 weight=ft.FontWeight.W_700,
-                                color=TEXT,
+                                color=self.p.text,
                             ),
-                            ft.Text(message, size=14, color=MUTED, selectable=True),
-                            ft.Text(self._t("nothing_changed"), size=14, color=OVER),
+                            ft.Text(message, size=14, color=self.p.muted, selectable=True),
+                            ft.Text(self._t("nothing_changed"), size=14, color=self.p.negative),
                         ],
                     ),
                 )
@@ -259,7 +282,7 @@ class BudgetAnimalApp:
         if active and self.selected_id not in {category.id for category in active}:
             self.selected_id = active[0].id
         selected = next((category for category in active if category.id == self.selected_id), None)
-        accent = selected.color if selected is not None else MINT
+        accent = self.p.paint(selected.color) if selected is not None else self.p.primary
         self._sync_entry_date(selected.kind if selected is not None else NIGHT)
         settings = await self._ledger.settings()
         self._counter_cache = []
@@ -268,7 +291,7 @@ class BudgetAnimalApp:
         expenses = await self._ledger.expenses()
         pace = await self._ledger.pace()
         recent = await self._ledger.recent_amounts()
-        self._error = ft.Text("", size=13, color=OVER, visible=False)
+        self._error = ft.Text("", size=13, color=self.p.negative, visible=False)
         self._amount_field = self._field(
             self._t("other_amount"),
             value=self._draft_amount,
@@ -290,12 +313,13 @@ class BudgetAnimalApp:
         add_button = ft.Container(
             width=84,
             height=52,
-            border_radius=ft.BorderRadius.all(16),
-            bgcolor=accent,
+            border_radius=ft.BorderRadius.all(RADIUS_MD),
+            bgcolor=self.p.surface,
+            border=ft.Border.all(1, self.p.line),
             alignment=ft.Alignment.CENTER,
             ink=True,
             on_click=self._add_custom,
-            content=ft.Text(self._t("add"), size=16, weight=ft.FontWeight.W_700, color=INK),
+            content=ft.Text(self._t("add"), size=TYPE_BODY, weight=ft.FontWeight.W_700, color=self.p.text),
         )
         tiles = [self._category_tile(category) for category in active]
         tiles.append(self._new_category_tile())
@@ -324,7 +348,7 @@ class BudgetAnimalApp:
             ]
         )
         if not active:
-            controls.append(ft.Text(self._t("need_category"), size=14, color=MUTED))
+            controls.append(ft.Text(self._t("need_category"), size=14, color=self.p.muted))
         else:
             controls.extend(
                 [
@@ -393,15 +417,15 @@ class BudgetAnimalApp:
                 )
             )
         controls: list[ft.Control] = [
-            self._wordmark(),
-            ft.Text(rounds_label(len(filtered), self._lang), size=13, color=MUTED),
+            self._screen_title(self._t("history_title")),
+            ft.Text(rounds_label(len(filtered), self._lang), size=TYPE_CAPTION, color=self.p.muted),
             self._history_search,
             ft.Row(wrap=True, spacing=8, run_spacing=8, controls=chips),
         ]
         if not expenses:
             controls.append(self._empty_history())
         elif not filtered:
-            controls.append(ft.Text(self._t("no_matches"), size=14, color=MUTED))
+            controls.append(ft.Text(self._t("no_matches"), size=14, color=self.p.muted))
         else:
             for night, items in group_by_night(filtered):
                 spent = sum(item.amount_cents for item in items)
@@ -410,7 +434,7 @@ class BudgetAnimalApp:
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[
                             self._kicker(night_heading(night, tonight=home.tonight, language=self._lang)),
-                            ft.Text(format_eur(spent), size=13, weight=ft.FontWeight.W_700, color=TEXT),
+                            ft.Text(format_eur(spent), size=13, weight=ft.FontWeight.W_700, color=self.p.text),
                         ],
                     )
                 )
@@ -437,30 +461,30 @@ class BudgetAnimalApp:
             if tallies:
                 counter_controls.append(self._kicker(self._t("counters")))
                 counter_controls.extend(
-                    ft.Text(f"{item.emoji}  {item.name}  ×{count}", size=14, color=TEXT)
+                    ft.Text(f"{item.emoji}  {item.name}  ×{count}", size=14, color=self.p.text)
                     for item, count in tallies
                 )
         remaining_line = (
             ft.Text(
                 f"{self._t('remaining')} {format_eur(remaining)}",
                 size=14,
-                color=LEVEL_COLOR[home.night.level],
+                color=self.p.level_color[home.night.level],
             )
             if remaining is not None
-            else ft.Text(self._t("no_night_limit"), size=13, color=MUTED)
+            else ft.Text(self._t("no_night_limit"), size=13, color=self.p.muted)
         )
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
+            self._screen_title(self._t("plans_title")),
             self._progress_line(self._t("tonight"), home.night),
             remaining_line,
-            ft.Text(self._t("night_limit_help"), size=13, color=MUTED),
+            ft.Text(self._t("night_limit_help"), size=13, color=self.p.muted),
             self._plan_row(home),
             *counter_controls,
             self._text_button(self._t("close_night"), self._open_recap),
             self._kicker(self._t("defaults")),
-            ft.Text(self._t("limits_help"), size=13, color=MUTED),
-            ft.Text(self._t("night_limit"), size=13, color=TEXT),
+            ft.Text(self._t("limits_help"), size=13, color=self.p.muted),
+            ft.Text(self._t("night_limit"), size=13, color=self.p.text),
             self._field(
                 self._t("night_limit"),
                 value=self._seed_limit_draft("night", settings.night_limit_cents),
@@ -468,7 +492,7 @@ class BudgetAnimalApp:
                 on_change=self._remember_night_limit,
                 on_blur=self._remember_night_limit,
             ),
-            ft.Text(self._t("month_limit"), size=13, color=TEXT),
+            ft.Text(self._t("month_limit"), size=13, color=self.p.text),
             self._field(
                 self._t("month_limit"),
                 value=self._seed_limit_draft("month", settings.month_limit_cents),
@@ -488,9 +512,9 @@ class BudgetAnimalApp:
         breakdown = {item[0].id: item for item in await self._ledger.category_breakdown()}
         active = [category for category in categories if not category.archived]
         archived = [category for category in categories if category.archived]
-        controls: list[ft.Control] = [self._wordmark(), self._kicker(self._t("categories"))]
+        controls: list[ft.Control] = [self._screen_title(self._t("categories_title"))]
         if not active:
-            controls.append(ft.Text(self._t("no_categories"), size=13, color=MUTED))
+            controls.append(ft.Text(self._t("no_categories"), size=13, color=self.p.muted))
         for index, category in enumerate(active):
             _cat, cents, percent = breakdown.get(category.id, (category, 0, 0))
             controls.append(self._category_admin_row(category, index, len(active), cents, percent))
@@ -498,7 +522,7 @@ class BudgetAnimalApp:
         if archived:
             controls.append(self._kicker(self._t("archived")))
             controls.append(
-                ft.Text(self._t("archived_help"), size=13, color=MUTED)
+                ft.Text(self._t("archived_help"), size=13, color=self.p.muted)
             )
             for category in archived:
                 controls.append(self._archived_row(category))
@@ -520,9 +544,9 @@ class BudgetAnimalApp:
             else self._privacy_copy(settings)
         )
         controls: list[ft.Control] = [
-            self._wordmark(),
+            self._screen_title(self._t("settings_title")),
             self._kicker(self._t("language")),
-            ft.Text(self._t("language_help"), size=13, color=MUTED),
+            ft.Text(self._t("language_help"), size=13, color=self.p.muted),
             ft.Row(
                 spacing=8,
                 controls=[
@@ -538,29 +562,46 @@ class BudgetAnimalApp:
                     ),
                 ],
             ),
+            self._kicker(self._t("appearance")),
+            ft.Text(self._t("appearance_help"), size=TYPE_CAPTION, color=self.p.muted),
+            ft.Row(
+                spacing=8,
+                controls=[
+                    self._choice_chip(
+                        self._t("theme_light"),
+                        selected=self._mode != DARK,
+                        on_click=self._set_theme(LIGHT),
+                    ),
+                    self._choice_chip(
+                        self._t("theme_dark"),
+                        selected=self._mode == DARK,
+                        on_click=self._set_theme(DARK),
+                    ),
+                ],
+            ),
             self._kicker(self._t("limits")),
             ft.Text(
                 f"{self._t('night_limit')}: "
                 f"{format_eur(settings.night_limit_cents) if settings.night_limit_cents else '—'}",
                 size=14,
-                color=TEXT,
+                color=self.p.text,
             ),
             ft.Text(
                 f"{self._t('month_limit')}: "
                 f"{format_eur(settings.month_limit_cents) if settings.month_limit_cents else '—'}",
                 size=14,
-                color=TEXT,
+                color=self.p.text,
             ),
             self._text_button(self._t("plans"), self._goto_plans),
             self._kicker(self._t("security")),
-            ft.Text(self._t("pin_on") if pin_on else self._t("pin_off"), size=14, color=TEXT),
+            ft.Text(self._t("pin_on") if pin_on else self._t("pin_off"), size=14, color=self.p.text),
             self._text_button(self._t("change_pin") if pin_on else self._t("enable_pin"), self._open_pin_setup),
             *(
                 [self._text_button(self._t("disable_pin"), self._open_pin_disable)]
                 if pin_on
                 else []
             ),
-            ft.Text(f"{self._t('encryption')}: {enc_label} ({enc})", size=14, color=TEXT),
+            ft.Text(f"{self._t('encryption')}: {enc_label} ({enc})", size=14, color=self.p.text),
             ft.Row(
                 spacing=8,
                 controls=[
@@ -577,7 +618,7 @@ class BudgetAnimalApp:
                 ],
             ),
             self._kicker(self._t("notifications")),
-            ft.Text(self._t("notifications_help"), size=13, color=MUTED),
+            ft.Text(self._t("notifications_help"), size=13, color=self.p.muted),
             ft.Row(
                 spacing=8,
                 controls=[
@@ -594,7 +635,7 @@ class BudgetAnimalApp:
                 ],
             ),
             self._kicker(self._t("privacy_gdpr")),
-            ft.Text(consent_line, size=13, color=MUTED),
+            ft.Text(consent_line, size=13, color=self.p.muted),
             self._text_button(
                 self._t("counters"),
                 self._open_counters,
@@ -606,13 +647,13 @@ class BudgetAnimalApp:
             ),
             self._text_button(self._t("export_data"), self._export_data),
             self._text_button(self._t("delete_all"), self._open_wipe),
-            ft.Text(self._t("responsible_use"), size=13, color=AMBER),
+            ft.Text(self._t("responsible_use"), size=13, color=self.p.warning),
             self._text_button(self._t("privacy_policy"), self._show_privacy),
             self._text_button(self._t("terms"), self._show_terms),
             self._text_button(self._t("support"), self._show_support),
             self._text_button(self._t("replay_onboarding"), self._replay_onboarding),
             self._kicker(self._t("app_version")),
-            ft.Text(f"{self._t('version_label')} {__version__}", size=14, color=TEXT),
+            ft.Text(f"{self._t('version_label')} {__version__}", size=14, color=self.p.text),
             self._kicker(self._t("advanced")),
             self._store_caption(),
         ]
@@ -632,15 +673,15 @@ class BudgetAnimalApp:
             choices = [current, *choices]
         self._edit_amount = self._field(self._t("amount"), value=_amount_text(expense.amount_cents))
         self._edit_note = self._field(self._t("note_optional"), value=expense.note)
-        self._edit_date = self._field("Night, 2026-12-13", value=expense.night_date.isoformat())
+        self._edit_date = self._field(self._t("night_date_hint"), value=expense.night_date.isoformat())
         assert self._body is not None
         self._body.controls = [
             self._kicker(self._t("edit_round")),
             ft.Text(
-                night_heading(expense.night_date, tonight=home.tonight),
+                night_heading(expense.night_date, tonight=home.tonight, language=self._lang),
                 size=16,
                 weight=ft.FontWeight.W_700,
-                color=TEXT,
+                color=self.p.text,
             ),
             ft.Row(
                 wrap=True,
@@ -651,12 +692,12 @@ class BudgetAnimalApp:
             self._edit_amount,
             self._edit_note,
             self._edit_date,
-            ft.Text("The date is the evening it counts toward.", size=12, color=MUTED),
+            ft.Text(self._t("night_counts"), size=TYPE_CAPTION, color=self.p.muted),
             ft.Row(
                 spacing=8,
                 controls=[
-                    self._text_button("Back", self._back_from_editor),
-                    self._text_button("Save", self._save_edit),
+                    self._text_button(self._t("back"), self._back_from_editor),
+                    self._text_button(self._t("save"), self._save_edit),
                 ],
             ),
         ]
@@ -667,7 +708,7 @@ class BudgetAnimalApp:
             self._category_id_for_form = None
         else:
             self._category_id_for_form = category.id
-            self._form_color = category.color
+            self._form_color = canonical_category_color(category.color)
         if category is not None:
             self._form_kind = category.kind
         self._form_name = self._field(self._t("name"), value="" if category is None else category.name)
@@ -702,9 +743,9 @@ class BudgetAnimalApp:
             ft.Text(
                 self._t("kind_help"),
                 size=12,
-                color=MUTED,
+                color=self.p.muted,
             ),
-            self._kicker("Color"),
+            self._kicker(self._t("color")),
             ft.Row(
                 wrap=True,
                 spacing=8,
@@ -714,8 +755,8 @@ class BudgetAnimalApp:
             ft.Row(
                 spacing=8,
                 controls=[
-                    self._text_button("Back", self._back_from_category),
-                    self._text_button("Save", self._save_category_form),
+                    self._text_button(self._t("back"), self._back_from_category),
+                    self._text_button(self._t("save"), self._save_category_form),
                 ],
             ),
         ]
@@ -793,7 +834,7 @@ class BudgetAnimalApp:
         except RepositoryError:
             self._set_error("")
             self.page.update()
-            self._toast("Couldn't save that. Nothing else was changed.")
+            self._toast(self._t("couldnt_save_unchanged"))
             return
 
         self._draft_note = ""
@@ -809,7 +850,7 @@ class BudgetAnimalApp:
             try:
                 await self._ledger.delete(expense.id)
             except RepositoryError:
-                self._toast("Couldn't undo that.")
+                self._toast(self._t("couldnt_undo"))
                 return
             await self._refresh_current()
             self.page.update()
@@ -820,25 +861,25 @@ class BudgetAnimalApp:
         try:
             removed = await self._ledger.delete(expense_id)
         except RepositoryError:
-            self._toast("Couldn't update the saved list.")
+            self._toast(self._t("couldnt_update_list"))
             return
         if removed is None:
             return
         await self._refresh_current()
         self.page.update()
         category = self._categories.get(removed.category_id)
-        name = category.name.lower() if category is not None else "round"
+        name = category.name.lower() if category is not None else self._t("round").lower()
 
         async def _undo() -> None:
             try:
                 await self._ledger.restore(removed)
             except RepositoryError:
-                self._toast("Couldn't bring that round back.")
+                self._toast(self._t("couldnt_restore_round"))
                 return
             await self._refresh_current()
             self.page.update()
 
-        self._toast(f"Removed {format_eur(removed.amount_cents)} {name}", undo=_undo)
+        self._toast(self._t("removed_amount", amount=format_eur(removed.amount_cents), name=name), undo=_undo)
 
     async def _refresh_current(self) -> None:
         if self._screen == "edit" and self._editing is not None:
@@ -887,7 +928,7 @@ class BudgetAnimalApp:
             self.page.update()
             return
         except RepositoryError:
-            self._toast("Couldn't save tonight's plan.")
+            self._toast(self._t("couldnt_save_plan"))
             return
         self._plan_open = False
         await self._show_plans()
@@ -898,7 +939,7 @@ class BudgetAnimalApp:
             home = await self._ledger.home()
             await self._ledger.set_night_plan(home.tonight, "")
         except RepositoryError:
-            self._toast("Couldn't clear tonight's plan.")
+            self._toast(self._t("couldnt_clear_plan"))
             return
         self._plan_open = False
         await self._show_plans()
@@ -925,7 +966,7 @@ class BudgetAnimalApp:
         try:
             chosen = parse_iso_date(raw or "")
             if chosen > self._today:
-                raise ExpenseError("That date hasn't started.")
+                raise ExpenseError(self._t("date_future"))
         except ExpenseError as exc:
             self._set_error(str(exc))
             self.page.update()
@@ -940,7 +981,7 @@ class BudgetAnimalApp:
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
             await self._patch_settings(comment_language=language)
             self._lang = language
-            self._save_ui_language(language)
+            save_ui_prefs(self.store_path, language=language, theme=self._mode)
             if self._nav is not None:
                 self.page.navigation_bar = self._build_nav()
                 self._nav = self.page.navigation_bar
@@ -963,7 +1004,7 @@ class BudgetAnimalApp:
             current = await self._ledger.settings()
             await self._ledger.save_settings(replace(current, **changes))
         except (ExpenseError, RepositoryError) as exc:
-            self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that.")
+            self._toast(str(exc) if isinstance(exc, ExpenseError) else self._t("couldnt_save"))
 
     def _seed_limit_draft(self, which: str, cents: int | None) -> str:
         text = "" if cents is None else _amount_text(cents)
@@ -999,18 +1040,18 @@ class BudgetAnimalApp:
             self._toast(str(exc))
             return
         except RepositoryError:
-            self._toast("Couldn't save the limits.")
+            self._toast(self._t("couldnt_save_limits"))
             return
         await self._show_plans()
         self.page.update()
-        self._toast("Limits saved.")
+        self._toast(self._t("limits_saved"))
 
     def _find_field(self, key: str) -> ft.TextField:
         assert self._body is not None
         for control in self._walk(self._body):
             if isinstance(control, ft.TextField) and control.key == key:
                 return control
-        raise ExpenseError("That field is missing.")
+        raise ExpenseError(self._t("field_missing"))
 
     def _walk(self, control: ft.Control):
         yield control
@@ -1049,12 +1090,12 @@ class BudgetAnimalApp:
             self._toast(str(exc))
             return
         except RepositoryError:
-            self._toast("Couldn't save that round.")
+            self._toast(self._t("couldnt_save_round"))
             return
         await self._schedule_after_night_log(result.expense)
         await self._show_history()
         self.page.update()
-        self._toast(self._logged_message(result, verb="updated"))
+        self._toast(self._logged_message(result, verb=self._t("verb_updated")))
 
     def _pick_edit_category(self, category_id: str):
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
@@ -1134,7 +1175,7 @@ class BudgetAnimalApp:
             self._toast(str(exc))
             return
         except RepositoryError:
-            self._toast("Couldn't save that category.")
+            self._toast(self._t("couldnt_save_category"))
             return
         await self._open_tab(self._form_return_tab)
         self.page.update()
@@ -1193,9 +1234,9 @@ class BudgetAnimalApp:
             await self._show_categories()
             self.page.update()
             if result == "archived":
-                self._toast("Archived. Older rounds still show it.")
+                self._toast(self._t("archived_toast"))
             else:
-                self._toast("Removed.")
+                self._toast(self._t("removed_toast"))
 
         return _on_click
 
@@ -1211,14 +1252,19 @@ class BudgetAnimalApp:
 
         return _on_click
 
-    def _logged_message(self, result: LogResult, verb: str = "logged") -> str:
+    def _logged_message(self, result: LogResult, verb: str | None = None) -> str:
         category = self._categories.get(result.expense.category_id)
-        name = category.name.lower() if category is not None else "round"
-        message = f"{format_eur(result.expense.amount_cents)} {name} {verb}"
+        name = category.name.lower() if category is not None else self._t("round").lower()
+        message = self._t(
+            "logged_line",
+            amount=format_eur(result.expense.amount_cents),
+            name=name,
+            verb=verb or self._t("verb_logged"),
+        )
         if result.warnings:
             tonight = self._current_tonight_fallback(result)
-            extra = " · ".join(self._warning_line(warning, tonight) for warning in result.warnings)
-            message = f"{message} · {extra}"
+            extra = ", ".join(self._warning_line(warning, tonight) for warning in result.warnings)
+            message = f"{message}. {extra}"
         return message
 
     def _current_tonight_fallback(self, result: LogResult) -> date:
@@ -1228,26 +1274,29 @@ class BudgetAnimalApp:
         return result.expense.night_date
 
     def _warning_line(self, warning: LimitWarning, tonight: date) -> str:
-        kind = "Over" if warning.crossing == LimitCrossing.OVER else "Near"
+        kind = self._t("warn_over") if warning.crossing == LimitCrossing.OVER else self._t("warn_near")
         if warning.scope == "night" and warning.night is not None:
-            label = night_possessive(warning.night, tonight=tonight)
+            label = night_possessive(warning.night, tonight=tonight, language=self._lang)
         elif warning.year is not None and warning.month is not None:
-            label = f"the {month_label(warning.year, warning.month)}"
+            label = self._t("label_the_month", month=month_label(warning.year, warning.month, self._lang))
         else:
-            label = "the"
-        return (
-            f"{kind} {label} limit "
-            f"({format_eur(warning.spent_cents)} / {format_eur(warning.limit_cents)})"
+            label = self._t("label_the")
+        return self._t(
+            "warn_limit",
+            kind=kind,
+            label=label,
+            spent=format_eur(warning.spent_cents),
+            limit=format_eur(warning.limit_cents),
         )
 
     def _progress_line(self, title: str, progress: Progress) -> ft.Control:
-        color = LEVEL_COLOR[progress.level]
+        color = self.p.level_color[progress.level]
         if progress.limit_cents is None:
             amount = format_eur(progress.spent_cents)
-            detail = "No limit"
+            detail = self._t("no_limit")
         else:
             amount = f"{format_eur(progress.spent_cents)} / {format_eur(progress.limit_cents)}"
-            detail = {LimitLevel.OK: "On track", LimitLevel.NEAR: "Near the limit", LimitLevel.OVER: "Over the limit"}[
+            detail = {LimitLevel.OK: self._t("on_track"), LimitLevel.NEAR: self._t("near_limit"), LimitLevel.OVER: self._t("over_limit")}[
                 progress.level
             ]
         controls: list[ft.Control] = [
@@ -1261,40 +1310,40 @@ class BudgetAnimalApp:
         ]
         fraction = bar_fraction(progress.spent_cents, progress.limit_cents)
         if fraction is None:
-            controls.append(ft.Text(detail, size=12, color=MUTED))
+            controls.append(ft.Text(detail, size=12, color=self.p.muted))
         else:
             controls.append(
-                ft.ProgressBar(value=fraction, color=color, bgcolor="#2A2636", bar_height=8)
+                ft.ProgressBar(value=fraction, color=color, bgcolor=self.p.track, bar_height=8)
             )
             controls.append(ft.Text(detail, size=12, color=color))
         return ft.Column(spacing=4, controls=controls)
 
     def _plan_row(self, home: HomeSnapshot) -> ft.Control:
         if home.using_plan and home.night.limit_cents is not None:
-            label = f"Tonight's plan {format_eur(home.night.limit_cents)}"
+            label = self._t("tonight_plan", amount=format_eur(home.night.limit_cents))
         elif home.night.limit_cents is not None:
-            label = f"Night limit {format_eur(home.night.limit_cents)}"
+            label = self._t("night_limit_value", amount=format_eur(home.night.limit_cents))
         else:
-            label = "No night limit yet"
+            label = self._t("no_night_limit")
         controls: list[ft.Control] = [
             ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Text(label, size=14, color=TEXT),
-                    self._text_button("Change" if home.night.limit_cents is not None else "Set", self._toggle_plan),
+                    ft.Text(label, size=14, color=self.p.text),
+                    self._text_button(self._t("change") if home.night.limit_cents is not None else self._t("set"), self._toggle_plan),
                 ],
             )
         ]
         if self._plan_open:
-            self._plan_field = self._field("Tonight only", value=self._plan_draft)
+            self._plan_field = self._field(self._t("tonight_only"), value=self._plan_draft)
             controls.append(self._plan_field)
             controls.append(
                 ft.Row(
                     spacing=8,
                     controls=[
-                        self._text_button("Save plan", self._save_plan),
-                        self._text_button("Use default", self._clear_plan),
+                        self._text_button(self._t("save_plan"), self._save_plan),
+                        self._text_button(self._t("use_default"), self._clear_plan),
                     ],
                 )
             )
@@ -1310,7 +1359,7 @@ class BudgetAnimalApp:
 
     def _date_chip(self, kind: str) -> ft.Control:
         chosen = self._entry_night or self._today
-        label = chip_label(kind, chosen, self._today)
+        label = chip_label(kind, chosen, self._today, self._lang)
         note = self._t("night_out") if kind == NIGHT else self._t("daily_only")
         controls: list[ft.Control] = [
             ft.Row(
@@ -1320,16 +1369,16 @@ class BudgetAnimalApp:
                     ft.Container(
                         padding=ft.Padding.symmetric(horizontal=14, vertical=8),
                         border_radius=ft.BorderRadius.all(16),
-                        bgcolor=ft.Colors.with_opacity(0.16, MINT),
-                        border=ft.Border.all(1, MINT),
+                        bgcolor=ft.Colors.with_opacity(0.22, self.p.primary),
+                        border=ft.Border.all(1, self.p.primary),
                         ink=True,
                         on_click=self._flip_date,
-                        content=ft.Text(label, size=14, weight=ft.FontWeight.W_700, color=TEXT),
+                        content=ft.Text(label, size=14, weight=ft.FontWeight.W_700, color=self.p.text),
                     ),
                     self._text_button(self._t("other_date"), self._toggle_night),
                 ],
             ),
-            ft.Text(note, size=12, color=MUTED),
+            ft.Text(note, size=12, color=self.p.muted),
         ]
         if self._night_open:
             self._night_field = self._field(
@@ -1355,20 +1404,20 @@ class BudgetAnimalApp:
             ft.Container(
                 padding=ft.Padding.symmetric(horizontal=12, vertical=8),
                 border_radius=ft.BorderRadius.all(16),
-                bgcolor=SURFACE,
-                border=ft.Border.all(1, LINE),
+                bgcolor=self.p.surface,
+                border=ft.Border.all(1, self.p.line),
                 ink=True,
                 on_click=self._bump(item.id, night),
-                content=ft.Text(f"{item.emoji}  {item.name}  ×{count}  +1", size=13, color=TEXT),
+                content=ft.Text(f"{item.emoji}  {item.name}  ×{count}  +1", size=13, color=self.p.text),
             )
             for item, count in types
         ]
         if not chips:
-            chips.append(ft.Text("No counters yet.", size=13, color=MUTED))
+            chips.append(ft.Text(self._t("no_counters_yet"), size=13, color=self.p.muted))
         return ft.Column(
             spacing=8,
             controls=[
-                self._kicker("Counters"),
+                self._kicker(self._t("counters")),
                 ft.Row(wrap=True, spacing=8, run_spacing=8, controls=chips),
             ],
         )
@@ -1405,7 +1454,7 @@ class BudgetAnimalApp:
             try:
                 await self._ledger.bump_counter(counter_id, night)
             except (ExpenseError, RepositoryError) as exc:
-                self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that count.")
+                self._toast(str(exc) if isinstance(exc, ExpenseError) else self._t("couldnt_save_count"))
                 return
             await self._show_home()
             self.page.update()
@@ -1435,47 +1484,45 @@ class BudgetAnimalApp:
         self._recap = recap
         rows: list[ft.Control] = []
         if not recap.slices:
-            rows.append(ft.Text("No night-out spending on that date.", size=14, color=MUTED))
+            rows.append(ft.Text(self._t("no_night_spending"), size=14, color=self.p.muted))
         for item in recap.slices:
             rows.append(
                 ft.Row(
                     controls=[
-                        ft.Text(f"{item.emoji}  {item.name}", expand=True, color=TEXT),
-                        ft.Text(f"{item.percent}%", color=item.color, weight=ft.FontWeight.W_700),
+                        ft.Text(f"{item.emoji}  {item.name}", expand=True, color=self.p.text),
+                        ft.Text(f"{item.percent}%", color=self.p.text, weight=ft.FontWeight.W_700),
                     ]
                 )
             )
         if progress.limit_cents is None:
-            versus = f"Night out {format_eur(recap.total_cents)} · no night limit"
+            versus = self._t("night_out_no_limit", amount=format_eur(recap.total_cents))
         else:
-            versus = (
-                f"Night out {format_eur(recap.total_cents)} / {format_eur(progress.limit_cents)}"
-            )
+            versus = self._t("night_out_vs_limit", spent=format_eur(recap.total_cents), limit=format_eur(progress.limit_cents))
         counter_lines: list[ft.Control] = []
         if settings.counters_enabled:
             tallies = await self._ledger.counters_for(night)
             if tallies:
-                counter_lines.append(self._kicker("Counters"))
+                counter_lines.append(self._kicker(self._t("counters")))
                 counter_lines.extend(
-                    ft.Text(f"{item.emoji}  {item.name}  ×{count}", size=14, color=TEXT)
+                    ft.Text(f"{item.emoji}  {item.name}  ×{count}", size=14, color=self.p.text)
                     for item, count in tallies
                     if count
                 )
                 if len(counter_lines) == 1:
-                    counter_lines.append(ft.Text("Nothing counted.", size=13, color=MUTED))
+                    counter_lines.append(ft.Text(self._t("nothing_counted"), size=13, color=self.p.muted))
         title = recap.title_el if settings.comment_language == "el" else recap.title_en
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker("Last night"),
-            ft.Text(night.isoformat(), size=13, color=MUTED),
-            ft.Text(title, size=28, weight=ft.FontWeight.W_700, color=TEXT),
-            ft.Text(versus, size=14, color=LEVEL_COLOR[progress.level]),
+            self._screen_title(self._t("last_night")),
+
+            ft.Text(night.isoformat(), size=TYPE_CAPTION, color=self.p.muted),
+            ft.Text(title, size=28, weight=ft.FontWeight.W_700, color=self.p.text),
+            ft.Text(versus, size=14, color=self.p.level_color[progress.level]),
             *rows,
-            ft.Text(recap.comment, size=16, color=TEXT),
+            ft.Text(recap.comment, size=16, color=self.p.text),
             *counter_lines,
             self._kicker(self._t("share_card")),
-            ft.Text(self._t("share_help"), size=12, color=MUTED),
+            ft.Text(self._t("share_help"), size=12, color=self.p.muted),
             self._choice_chip(
                 self._t("include_counters"),
                 selected=self._share_counters,
@@ -1509,15 +1556,16 @@ class BudgetAnimalApp:
                 path,
                 language=settings.comment_language,
                 counters=counters,
+                mode=self._mode,
             )
         except (OSError, ValueError) as exc:
             self._toast(str(exc))
             return
         shared = await self._try_share(path)
         if shared:
-            self._toast("Share sheet opened.")
+            self._toast(self._t("share_opened"))
         else:
-            self._toast(f"Saved the card to {path}")
+            self._toast(self._t("share_saved", path=path))
 
     async def _try_share(self, path: Path) -> bool:
         if self._is_web() or not can_schedule_on(self._platform_name(), web=False):
@@ -1544,7 +1592,7 @@ class BudgetAnimalApp:
             try:
                 await self._ledger.set_counters_enabled(True)
             except (ExpenseError, RepositoryError) as exc:
-                self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that.")
+                self._toast(str(exc) if isinstance(exc, ExpenseError) else self._t("couldnt_save"))
                 return
             await self._show_counters()
         else:
@@ -1555,11 +1603,10 @@ class BudgetAnimalApp:
         self._screen = "consent"
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker(self._t("counters")),
-            ft.Text(self._t("counters_consent_title"), size=22, weight=ft.FontWeight.W_700, color=TEXT),
-            ft.Text(self._t("responsible_use"), size=14, weight=ft.FontWeight.W_700, color=AMBER),
-            ft.Text(self._t("counters_consent_body"), size=15, color=TEXT),
+            self._screen_title(self._t("counters")),
+            ft.Text(self._t("counters_consent_title"), size=22, weight=ft.FontWeight.W_700, color=self.p.text),
+            ft.Text(self._t("responsible_use"), size=14, weight=ft.FontWeight.W_700, color=self.p.warning),
+            ft.Text(self._t("counters_consent_body"), size=15, color=self.p.text),
             self._text_button(self._t("consent_yes"), self._accept_counters),
             self._text_button(self._t("not_now"), self._back_settings),
         ]
@@ -1568,7 +1615,7 @@ class BudgetAnimalApp:
         try:
             await self._ledger.consent_counters()
         except RepositoryError:
-            self._toast("Couldn't save that.")
+            self._toast(self._t("couldnt_save"))
             return
         await self._show_counters()
         self.page.update()
@@ -1577,31 +1624,30 @@ class BudgetAnimalApp:
         self._screen = "counters"
         types = await self._ledger.list_counter_types()
         rows: list[ft.Control] = [
-            self._wordmark(),
-            self._kicker(self._t("counters")),
-            ft.Text(self._t("responsible_use"), size=13, color=AMBER),
-            ft.Text(self._t("counts_help"), size=13, color=MUTED),
+            self._screen_title(self._t("counters")),
+            ft.Text(self._t("responsible_use"), size=13, color=self.p.warning),
+            ft.Text(self._t("counts_help"), size=13, color=self.p.muted),
         ]
         if not types:
-            rows.append(ft.Text(self._t("no_counts_yet"), size=14, color=MUTED))
+            rows.append(ft.Text(self._t("no_counts_yet"), size=14, color=self.p.muted))
         for item in types:
             rows.append(
                 ft.Row(
                     controls=[
-                        ft.Text(f"{item.emoji}  {item.name}", expand=True, color=TEXT),
-                        self._text_button("Remove", self._remove_counter(item.id)),
+                        ft.Text(f"{item.emoji}  {item.name}", expand=True, color=self.p.text),
+                        self._text_button(self._t("remove"), self._remove_counter(item.id)),
                     ]
                 )
             )
-        self._counter_name_field = self._field("Name", value=self._counter_name)
-        self._counter_emoji_field = self._field("Emoji", value=self._counter_emoji)
+        self._counter_name_field = self._field(self._t("name"), value=self._counter_name)
+        self._counter_emoji_field = self._field(self._t("emoji"), value=self._counter_emoji)
         rows.extend(
             [
                 self._counter_name_field,
                 self._counter_emoji_field,
-                self._text_button("Add counter", self._add_counter),
-                self._text_button("Turn counters off", self._show_counters_off_click),
-                self._text_button("Back", self._back_settings),
+                self._text_button(self._t("add_counter"), self._add_counter),
+                self._text_button(self._t("turn_off_counters"), self._show_counters_off_click),
+                self._text_button(self._t("back"), self._back_settings),
             ]
         )
         assert self._body is not None
@@ -1615,18 +1661,12 @@ class BudgetAnimalApp:
         self._screen = "counters-off"
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker("Counters"),
-            ft.Text("Turn counters off?", size=22, weight=ft.FontWeight.W_700, color=TEXT),
-            ft.Text(
-                "New taps stop. You can delete the tallies too, or keep them on this device "
-                "until you delete them later.",
-                size=14,
-                color=MUTED,
-            ),
-            self._text_button("Turn off and delete", self._disable_counters(True)),
-            self._text_button("Turn off, keep data", self._disable_counters(False)),
-            self._text_button("Cancel", self._back_settings),
+            self._screen_title(self._t("counters")),
+            ft.Text(self._t("turn_off_title"), size=22, weight=ft.FontWeight.W_700, color=self.p.text),
+            ft.Text(self._t("turn_off_body"), size=TYPE_SMALL, color=self.p.muted),
+            self._text_button(self._t("turn_off_delete"), self._disable_counters(True)),
+            self._text_button(self._t("turn_off_keep"), self._disable_counters(False)),
+            self._text_button(self._t("cancel"), self._back_settings),
         ]
 
     def _disable_counters(self, delete_data: bool):
@@ -1634,7 +1674,7 @@ class BudgetAnimalApp:
             try:
                 await self._ledger.set_counters_enabled(False, delete_data=delete_data)
             except (ExpenseError, RepositoryError) as exc:
-                self._toast(str(exc) if isinstance(exc, ExpenseError) else "Couldn't save that.")
+                self._toast(str(exc) if isinstance(exc, ExpenseError) else self._t("couldnt_save"))
                 return
             await self._show_settings()
             self.page.update()
@@ -1646,7 +1686,7 @@ class BudgetAnimalApp:
             try:
                 await self._ledger.remove_counter_type(counter_id)
             except RepositoryError:
-                self._toast("Couldn't remove that.")
+                self._toast(self._t("couldnt_remove"))
                 return
             await self._show_counters()
             self.page.update()
@@ -1666,7 +1706,7 @@ class BudgetAnimalApp:
             self._toast(str(exc))
             return
         except RepositoryError:
-            self._toast("Couldn't save that counter.")
+            self._toast(self._t("couldnt_save_counter"))
             return
         await self._show_counters()
         self.page.update()
@@ -1676,26 +1716,11 @@ class BudgetAnimalApp:
         self.page.update()
 
     def _privacy_copy(self, settings) -> str:
-        if self._lang == "el":
-            if settings.counters_enabled:
-                return "Οι μετρητές είναι ανοιχτοί. Τα σύνολα μένουν σε αυτή τη συσκευή."
-            if settings.counters_consented:
-                return "Οι μετρητές είναι κλειστοί. Τα αποθηκευμένα σύνολα μένουν μέχρι να τα διαγράψεις."
-            return (
-                "Τα έξοδα μένουν σε αυτή τη συσκευή. Οι μετρητές είναι κλειστοί. "
-                "Το άνοιγμα ρωτάει πρώτα, γιατί ένα μέτρημα μπορεί να είναι δεδομένο υγείας."
-            )
         if settings.counters_enabled:
-            return (
-                "Counters are on. Tallies stay on this device. "
-                "Turning them off can delete them."
-            )
+            return self._t("privacy_counters_on")
         if settings.counters_consented:
-            return "Counters are off. Saved tallies stay on this device until you delete them."
-        return (
-            "Expenses stay on this device. Counters are off. "
-            "Turning them on asks first, because a count can be health-related."
-        )
+            return self._t("privacy_counters_saved")
+        return self._t("privacy_counters_off")
 
     def _prepare_notifications(self) -> None:
         if not can_schedule_on(self._platform_name(), web=self._is_web()):
@@ -1737,7 +1762,7 @@ class BudgetAnimalApp:
             return
         progress = await self._ledger.night_progress(expense.night_date)
         first = progress.spent_cents == expense.amount_cents
-        tonight = chip_label(NIGHT, expense.night_date, self._today) == "Tonight"
+        tonight = expense.night_date == self._today
         if not first and not tonight:
             return
         await self._schedule_reminder(expense.night_date)
@@ -1757,7 +1782,7 @@ class BudgetAnimalApp:
             await notes.schedule(
                 id=notification_id(night),
                 title="Budget Animal",
-                body="Last night is ready when you are.",
+                body=self._t("reminder_body"),
                 when=moment,
                 payload=NOTIFICATION_PAYLOAD,
             )
@@ -1779,7 +1804,7 @@ class BudgetAnimalApp:
         pace=None,
     ) -> ft.Control:
         progress = home.month_progress
-        color = LEVEL_COLOR[progress.level]
+        color = self.p.level_color[progress.level]
         if progress.limit_cents is None:
             detail = self._t("no_month_limit")
         else:
@@ -1802,40 +1827,39 @@ class BudgetAnimalApp:
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         ft.Text(category.emoji, size=16),
-                        ft.Text(category.name, expand=True, size=14, color=TEXT),
+                        ft.Text(category.name, expand=True, size=14, color=self.p.text),
                         ft.Text(
                             format_eur(cents),
-                            size=14,
+                            size=TYPE_SMALL,
                             weight=ft.FontWeight.W_700,
-                            color=category.color,
+                            color=self.p.text,
                         ),
                     ],
                 )
             )
         if not rows:
-            rows.append(ft.Text(self._t("empty_home"), size=13, color=MUTED))
+            rows.append(ft.Text(self._t("empty_home"), size=13, color=self.p.muted))
         body: list[ft.Control] = [
             self._kicker(month_label(home.month_year, home.month, self._lang)),
             ft.Text(
                 format_eur(progress.spent_cents),
-                style=ft.TextStyle(size=40, weight=ft.FontWeight.W_700, color=color),
+                style=ft.TextStyle(size=TYPE_DISPLAY, weight=ft.FontWeight.W_700, color=self.p.text, font_family=FONT_FAMILY),
             ),
         ]
         fraction = bar_fraction(progress.spent_cents, progress.limit_cents)
         if fraction is None:
-            body.append(ft.Text(detail, size=12, color=MUTED))
+            body.append(ft.Text(detail, size=TYPE_CAPTION, color=self.p.muted))
         else:
             body.append(
                 ft.Text(
-                    f"{format_eur(progress.spent_cents)} / {format_eur(progress.limit_cents)}",
-                    size=13,
+                    f"{self._t('spent_of_limit', spent=format_eur(progress.spent_cents), limit=format_eur(progress.limit_cents))}  {detail}",
+                    size=TYPE_CAPTION,
                     color=color,
                 )
             )
-            body.append(ft.ProgressBar(value=fraction, color=color, bgcolor="#2A2636", bar_height=8))
-            body.append(ft.Text(detail, size=12, color=color))
+            body.append(ft.ProgressBar(value=fraction, color=color, bgcolor=self.p.track, bar_height=8))
         if pace is not None:
-            pace_color = LEVEL_COLOR[pace.pace_level if pace.pace_level != LimitLevel.NONE else LimitLevel.OK]
+            pace_color = self.p.level_color[pace.pace_level if pace.pace_level != LimitLevel.NONE else LimitLevel.OK]
             pace_label = {
                 LimitLevel.OK: self._t("pace_ok"),
                 LimitLevel.NEAR: self._t("pace_fast"),
@@ -1844,51 +1868,30 @@ class BudgetAnimalApp:
             }[pace.pace_level]
             body.append(self._kicker(self._t("pace")))
             if pace.expected_cents is not None:
-                expected_fraction = bar_fraction(pace.spent_cents, pace.limit_cents) or 0
-                body.append(
-                    ft.ProgressBar(
-                        value=min(1.0, pace.day / pace.days_in_month),
-                        color="#3DFFE0",
-                        bgcolor="#2A2636",
-                        bar_height=6,
-                    )
-                )
-                body.append(
-                    ft.ProgressBar(
-                        value=expected_fraction,
-                        color=pace_color,
-                        bgcolor="#2A2636",
-                        bar_height=8,
-                    )
-                )
                 body.append(
                     ft.Text(
-                        f"{self._t('expected_today')} {format_eur(pace.expected_cents)} · {pace_label}",
-                        size=12,
+                        f"{self._t('expected_today')} {format_eur(pace.expected_cents)}, {pace_label}",
+                        size=TYPE_CAPTION,
                         color=pace_color,
                     )
                 )
             if pace.daily_allowance_cents is not None:
                 body.append(
                     ft.Text(
-                        f"{self._t('daily_allowance')} {format_eur(pace.daily_allowance_cents)} · "
+                        f"{self._t('daily_allowance')} {format_eur(pace.daily_allowance_cents)}, "
                         f"{self._t('remaining_days')} {pace.remaining_days}",
-                        size=12,
-                        color=TEXT,
+                        size=TYPE_CAPTION,
+                        color=self.p.text,
                     )
                 )
         body.append(ft.Container(height=4))
         body.extend(rows)
         return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=16, vertical=14),
-            border_radius=ft.BorderRadius.all(24),
-            gradient=ft.LinearGradient(
-                begin=ft.Alignment.TOP_LEFT,
-                end=ft.Alignment.BOTTOM_RIGHT,
-                colors=["#14241C", "#10141C"],
-            ),
-            border=ft.Border.all(1, "#2A4A3A"),
-            content=ft.Column(spacing=6, controls=body),
+            padding=ft.Padding.symmetric(horizontal=SPACE_LG, vertical=SPACE_MD),
+            border_radius=ft.BorderRadius.all(RADIUS_LG),
+            bgcolor=self.p.surface,
+            border=ft.Border.all(1, self.p.line),
+            content=ft.Column(spacing=SPACE_SM, controls=body),
         )
 
     def _new_category_tile(self) -> ft.Container:
@@ -1896,11 +1899,11 @@ class BudgetAnimalApp:
             width=104,
             height=76,
             border_radius=ft.BorderRadius.all(18),
-            bgcolor=SURFACE,
-            border=ft.Border.all(1, MINT),
+            bgcolor=self.p.surface,
+            border=ft.Border.all(1, self.p.primary),
             alignment=ft.Alignment.CENTER,
             ink=True,
-            tooltip="New category",
+            tooltip=self._t("new_category_tooltip"),
             on_click=self._open_new_from_home,
             content=ft.Column(
                 spacing=0,
@@ -1908,21 +1911,21 @@ class BudgetAnimalApp:
                 alignment=ft.MainAxisAlignment.CENTER,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Text("+", size=26, weight=ft.FontWeight.W_600, color=MINT),
-                    ft.Text(self._t("new"), size=12, weight=ft.FontWeight.W_600, color=MINT),
+                    ft.Text("+", size=26, weight=ft.FontWeight.W_600, color=self.p.primary),
+                    ft.Text(self._t("new"), size=12, weight=ft.FontWeight.W_600, color=self.p.primary),
                 ],
             ),
         )
 
     def _category_tile(self, category: SpendingCategory) -> ft.Container:
         selected = category.id == self.selected_id
-        accent = category.color
+        accent = self.p.paint(category.color)
         return ft.Container(
             width=104,
             height=76,
             border_radius=ft.BorderRadius.all(18),
-            bgcolor=ft.Colors.with_opacity(0.16, accent) if selected else SURFACE,
-            border=ft.Border.all(1.5 if selected else 1, accent if selected else LINE),
+            bgcolor=ft.Colors.with_opacity(0.16, accent) if selected else self.p.surface,
+            border=ft.Border.all(1.5 if selected else 1, accent if selected else self.p.line),
             alignment=ft.Alignment.CENTER,
             ink=True,
             tooltip=category.name,
@@ -1938,7 +1941,7 @@ class BudgetAnimalApp:
                         category.name,
                         size=12,
                         weight=ft.FontWeight.W_600,
-                        color=TEXT if selected else MUTED,
+                        color=self.p.text if selected else self.p.muted,
                     ),
                 ],
             ),
@@ -1949,8 +1952,8 @@ class BudgetAnimalApp:
             width=100,
             height=52,
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=SURFACE,
-            border=ft.Border.all(1, LINE),
+            bgcolor=self.p.surface,
+            border=ft.Border.all(1, self.p.line),
             alignment=ft.Alignment.CENTER,
             ink=True,
             on_click=self._bind_amount(euros),
@@ -1958,7 +1961,7 @@ class BudgetAnimalApp:
                 format_eur(euros * 100),
                 size=16,
                 weight=ft.FontWeight.W_700,
-                color=accent,
+                color=self.p.text,
             ),
         )
 
@@ -1970,8 +1973,8 @@ class BudgetAnimalApp:
         night_end=None,
     ) -> ft.Container:
         category = self._categories.get(expense.category_id)
-        color = category.color if category is not None else MUTED
-        name = category.name if category is not None else "Round"
+        color = self.p.paint(category.color) if category is not None else self.p.muted
+        name = category.name if category is not None else self._t("round")
         emoji = category.emoji if category is not None else "•"
         settings_end = night_end
         if settings_end is None:
@@ -1982,9 +1985,9 @@ class BudgetAnimalApp:
             if logged_on_this_night(expense, night_end=settings_end, tz=zone):
                 subtitle = format_clock(expense.created_at, tz=zone)
             else:
-                subtitle = "added later"
+                subtitle = self._t("added_later")
         if expense.note:
-            subtitle = f"{subtitle}  ·  {expense.note}"
+            subtitle = f"{subtitle}, {expense.note}"
 
         async def _remove(_event: ft.Event[ft.IconButton], expense_id: str = expense.id) -> None:
             await self._delete(expense_id)
@@ -1995,7 +1998,7 @@ class BudgetAnimalApp:
 
         return ft.Container(
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=SURFACE,
+            bgcolor=self.p.surface,
             padding=ft.Padding.symmetric(horizontal=12, vertical=8),
             content=ft.Row(
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -2009,23 +2012,29 @@ class BudgetAnimalApp:
                         content=ft.Column(
                             spacing=2,
                             controls=[
-                                ft.Text(name, size=15, weight=ft.FontWeight.W_600, color=TEXT),
+                                ft.Text(name, size=15, weight=ft.FontWeight.W_600, color=self.p.text),
                                 ft.Text(
                                     subtitle,
                                     size=12,
-                                    color=MUTED,
+                                    color=self.p.muted,
                                     max_lines=2,
                                     overflow=ft.TextOverflow.ELLIPSIS,
                                 ),
                             ],
                         ),
                     ),
-                    ft.Text(format_eur(expense.amount_cents), size=16, weight=ft.FontWeight.W_700, color=color),
+                    ft.Container(
+                        width=8,
+                        height=8,
+                        bgcolor=color,
+                        border_radius=ft.BorderRadius.all(8),
+                    ),
+                    ft.Text(format_eur(expense.amount_cents), size=TYPE_BODY, weight=ft.FontWeight.W_700, color=self.p.text),
                     ft.IconButton(
                         icon=ft.Icons.CLOSE,
                         icon_size=18,
-                        icon_color=MUTED,
-                        tooltip=f"Remove {name}",
+                        icon_color=self.p.muted,
+                        tooltip=self._t("remove_named", name=name),
                         on_click=_remove,
                     ),
                 ],
@@ -2042,23 +2051,23 @@ class BudgetAnimalApp:
     ) -> ft.Control:
         limit = category.month_limit_cents
         badge = None
-        bar_color = category.color
+        bar_color = self.p.paint(category.color)
         fraction = min(1.0, percent / 100) if percent else 0
         if limit:
             fraction = min(1.0, cents / limit) if limit else 0
             if cents >= limit:
                 badge = self._t("over_limit")
-                bar_color = OVER
+                bar_color = self.p.negative
             elif cents * 10 >= limit * 8:
                 badge = self._t("near_limit")
-                bar_color = AMBER
+                bar_color = self.p.warning
         header = ft.Row(
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
                 ft.Text(category.emoji, size=20),
-                ft.Text(category.name, expand=True, color=TEXT, weight=ft.FontWeight.W_600),
-                ft.Text("🌙" if category.kind == NIGHT else "☀️", size=16),
-                ft.Text(f"{percent}%", size=13, weight=ft.FontWeight.W_700, color=category.color),
+                ft.Text(category.name, expand=True, color=self.p.text, weight=ft.FontWeight.W_600),
+                ft.Text(self._t("night_chip") if category.kind == NIGHT else self._t("daily_chip"), size=TYPE_CAPTION, color=self.p.muted),
+                ft.Text(f"{percent}%", size=TYPE_CAPTION, weight=ft.FontWeight.W_700, color=self.p.text),
             ],
         )
         actions = ft.Row(
@@ -2066,62 +2075,62 @@ class BudgetAnimalApp:
             controls=[
                 ft.IconButton(
                     icon=ft.Icons.KEYBOARD_ARROW_UP,
-                    icon_color=MUTED if index == 0 else TEXT,
+                    icon_color=self.p.muted if index == 0 else self.p.text,
                     on_click=self._move_category(category.id, -1),
-                    tooltip="Move up",
+                    tooltip=self._t("move_up"),
                 ),
                 ft.IconButton(
                     icon=ft.Icons.KEYBOARD_ARROW_DOWN,
-                    icon_color=MUTED if index == count - 1 else TEXT,
+                    icon_color=self.p.muted if index == count - 1 else self.p.text,
                     on_click=self._move_category(category.id, 1),
-                    tooltip="Move down",
+                    tooltip=self._t("move_down"),
                 ),
                 ft.IconButton(
                     icon=ft.Icons.EDIT,
-                    icon_color=MINT,
+                    icon_color=self.p.primary,
                     on_click=self._open_category(category),
-                    tooltip="Edit",
+                    tooltip=self._t("edit"),
                 ),
                 ft.IconButton(
                     icon=ft.Icons.DELETE_OUTLINE,
-                    icon_color=OVER,
+                    icon_color=self.p.negative,
                     on_click=self._remove_category(category.id),
-                    tooltip="Delete",
+                    tooltip=self._t("delete"),
                 ),
             ],
         )
-        detail_bits = [f"{format_eur(cents)} · {percent}% {self._t('of_month')}"]
+        detail_bits = [self._t("month_share", amount=format_eur(cents), percent=percent)]
         if badge:
             detail_bits.append(badge)
         if limit:
-            detail_bits.append(f"{format_eur(cents)} / {format_eur(limit)}")
+            detail_bits.append(self._t("spent_of_limit", spent=format_eur(cents), limit=format_eur(limit)))
         return ft.Container(
-            bgcolor=SURFACE,
+            bgcolor=self.p.surface,
             border_radius=ft.BorderRadius.all(16),
-            border=ft.Border.all(1, LINE),
+            border=ft.Border.all(1, self.p.line),
             padding=ft.Padding.symmetric(horizontal=10, vertical=8),
             content=ft.Column(
                 spacing=6,
                 controls=[
                     header,
                     actions,
-                    ft.ProgressBar(value=fraction, color=bar_color, bgcolor="#2A2636", bar_height=8),
-                    ft.Text(" · ".join(detail_bits), size=12, color=OVER if badge == self._t("over_limit") else MUTED),
+                    ft.ProgressBar(value=fraction, color=bar_color, bgcolor=self.p.track, bar_height=8),
+                    ft.Text(", ".join(detail_bits), size=TYPE_CAPTION, color=self.p.negative if badge == self._t("over_limit") else self.p.muted),
                 ],
             ),
         )
 
     def _archived_row(self, category: SpendingCategory) -> ft.Control:
         return ft.Container(
-            bgcolor=SURFACE,
+            bgcolor=self.p.surface,
             border_radius=ft.BorderRadius.all(16),
             padding=ft.Padding.symmetric(horizontal=10, vertical=6),
             content=ft.Row(
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(category.emoji, size=20),
-                    ft.Text(category.name, expand=True, color=MUTED),
-                    self._text_button("Restore", self._restore_category(category.id)),
+                    ft.Text(category.name, expand=True, color=self.p.muted),
+                    self._text_button(self._t("restore"), self._restore_category(category.id)),
                 ],
             ),
         )
@@ -2131,23 +2140,24 @@ class BudgetAnimalApp:
         return ft.Container(
             padding=ft.Padding.symmetric(horizontal=10, vertical=8),
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=ft.Colors.with_opacity(0.16, category.color) if selected else SURFACE,
-            border=ft.Border.all(1.5 if selected else 1, category.color if selected else LINE),
+            bgcolor=ft.Colors.with_opacity(0.16, self.p.paint(category.color)) if selected else self.p.surface,
+            border=ft.Border.all(1.5 if selected else 1, self.p.paint(category.color) if selected else self.p.line),
             ink=True,
             on_click=self._pick_edit_category(category.id),
-            content=ft.Text(f"{category.emoji}  {category.name}", size=13, color=TEXT),
+            content=ft.Text(f"{category.emoji}  {category.name}", size=13, color=self.p.text),
         )
 
     def _swatch(self, color: str) -> ft.Container:
-        selected = color.upper() == self._form_color.upper()
+        stored = canonical_category_color(color)
+        selected = stored == canonical_category_color(self._form_color)
         return ft.Container(
             width=36,
             height=36,
-            bgcolor=color,
+            bgcolor=self.p.paint(stored),
             border_radius=ft.BorderRadius.all(18),
-            border=ft.Border.all(3 if selected else 0, TEXT),
+            border=ft.Border.all(3 if selected else 0, self.p.text),
             ink=True,
-            on_click=self._pick_color(color),
+            on_click=self._pick_color(stored),
         )
 
     def _choice_chip(self, label: str, *, selected: bool, on_click) -> ft.Container:
@@ -2155,11 +2165,11 @@ class BudgetAnimalApp:
             padding=ft.Padding.symmetric(horizontal=12, vertical=12),
             height=44,
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=ft.Colors.with_opacity(0.16, MINT) if selected else SURFACE,
-            border=ft.Border.all(1.5 if selected else 1, MINT if selected else LINE),
+            bgcolor=ft.Colors.with_opacity(0.22, self.p.primary) if selected else self.p.surface,
+            border=ft.Border.all(1.5 if selected else 1, self.p.primary if selected else self.p.line),
             ink=True,
             on_click=on_click,
-            content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=TEXT),
+            content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=self.p.text),
         )
 
     def _empty_history(self) -> ft.Control:
@@ -2169,49 +2179,42 @@ class BudgetAnimalApp:
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=6,
                 controls=[
-                    ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=MINT),
-                    ft.Text(self._t("nothing_logged"), size=18, weight=ft.FontWeight.W_700, color=TEXT),
-                    ft.Text(self._t("night_young"), size=13, color=MUTED),
+                    ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=self.p.primary),
+                    ft.Text(self._t("nothing_logged"), size=18, weight=ft.FontWeight.W_700, color=self.p.text),
+                    ft.Text(self._t("night_young"), size=13, color=self.p.muted),
                 ],
             ),
         )
 
     def _wordmark(self) -> ft.Control:
-        return ft.Column(
-            spacing=8,
+        return ft.Row(
+            spacing=SPACE_SM,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                ft.Row(
-                    spacing=10,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    controls=[
-                        ft.Container(
-                            width=10,
-                            height=10,
-                            bgcolor=MINT,
-                            border_radius=ft.BorderRadius.all(10),
-                        ),
-                        ft.Text(
-                            "BUDGET ANIMAL",
-                            style=ft.TextStyle(
-                                size=18,
-                                weight=ft.FontWeight.W_800,
-                                letter_spacing=2.4,
-                                color=TEXT,
-                            ),
-                        ),
-                    ],
-                ),
-                ft.Text(self._t("tagline"), size=13, color=MUTED),
                 ft.Container(
-                    height=2,
-                    border_radius=ft.BorderRadius.all(2),
-                    gradient=ft.LinearGradient(
-                        begin=ft.Alignment.CENTER_LEFT,
-                        end=ft.Alignment.CENTER_RIGHT,
-                        colors=[MINT, "#3DFFE0", "#C8FFD9"],
+                    width=10,
+                    height=10,
+                    bgcolor=self.p.primary,
+                    border_radius=ft.BorderRadius.all(10),
+                ),
+                ft.Text(
+                    "Budget Animal",
+                    style=ft.TextStyle(
+                        size=18,
+                        weight=ft.FontWeight.W_700,
+                        color=self.p.text,
+                        font_family=FONT_FAMILY,
                     ),
                 ),
             ],
+        )
+
+    def _screen_title(self, title: str) -> ft.Control:
+        return ft.Text(
+            title,
+            size=TYPE_TITLE,
+            weight=ft.FontWeight.W_700,
+            color=self.p.text,
         )
 
     def _store_caption(self) -> ft.Text:
@@ -2221,26 +2224,26 @@ class BudgetAnimalApp:
         except ValueError:
             display = str(path)
         return ft.Text(
-            f"On this computer · {display}",
-            size=11,
-            color=MUTED,
+            self._t("store_caption", path=display),
+            size=TYPE_CAPTION,
+            color=self.p.muted,
             selectable=True,
         )
 
     def _kicker(self, text: str) -> ft.Text:
         return ft.Text(
-            text.upper(),
+            text,
             style=ft.TextStyle(
-                size=11,
-                weight=ft.FontWeight.W_700,
-                letter_spacing=1.5,
-                color=MUTED,
+                size=TYPE_SMALL,
+                weight=ft.FontWeight.W_600,
+                color=self.p.muted,
+                font_family=FONT_FAMILY,
             ),
         )
 
     def _text_button(self, label: str, on_click) -> ft.TextButton:
         return ft.TextButton(
-            content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=MINT),
+            content=ft.Text(label, size=TYPE_SMALL, weight=ft.FontWeight.W_600, color=self.p.link),
             on_click=on_click,
         )
 
@@ -2249,21 +2252,21 @@ class BudgetAnimalApp:
         return ft.TextField(
             hint_text=hint,
             filled=True,
-            bgcolor=SURFACE,
-            color=TEXT,
-            cursor_color=MINT,
+            bgcolor=self.p.surface,
+            color=self.p.text,
+            cursor_color=self.p.primary,
             border={
                 ft.ControlState.DEFAULT: ft.OutlineInputBorder(
                     border_radius=radius,
-                    side=ft.BorderSide(width=1, color=LINE),
+                    side=ft.BorderSide(width=1, color=self.p.line),
                 ),
                 ft.ControlState.FOCUSED: ft.OutlineInputBorder(
                     border_radius=radius,
-                    side=ft.BorderSide(width=1.5, color=MINT),
+                    side=ft.BorderSide(width=1.5, color=self.p.primary),
                 ),
             },
-            hint_style=ft.TextStyle(color=MUTED, size=15),
-            text_style=ft.TextStyle(color=TEXT, size=16, weight=ft.FontWeight.W_600),
+            hint_style=ft.TextStyle(color=self.p.muted, size=15),
+            text_style=ft.TextStyle(color=self.p.text, size=16, weight=ft.FontWeight.W_600),
             content_padding=ft.Padding.symmetric(horizontal=14, vertical=12),
             **extra,  # type: ignore[arg-type]
         )
@@ -2271,8 +2274,8 @@ class BudgetAnimalApp:
     def _build_nav(self) -> ft.NavigationBar:
         return ft.NavigationBar(
             selected_index=0,
-            bgcolor="#100E18",
-            indicator_color=ft.Colors.with_opacity(0.28, MINT),
+            bgcolor=self.p.nav,
+            indicator_color=ft.Colors.with_opacity(0.35, self.p.primary),
             elevation=0,
             label_behavior=ft.NavigationBarLabelBehavior.ALWAYS_SHOW,
             destinations=[
@@ -2293,13 +2296,13 @@ class BudgetAnimalApp:
         self.page.pop_dialog()
         self.page.show_dialog(
             ft.SnackBar(
-                content=ft.Text(message, color=TEXT),
-                bgcolor="#221C2E",
+                content=ft.Text(message, color=self.p.text),
+                bgcolor=self.p.raised,
                 behavior=ft.SnackBarBehavior.FLOATING,
                 margin=ft.Margin.only(left=16, right=16, bottom=96),
                 duration=ft.Duration(milliseconds=5000),
                 persist=False,
-                action="Undo" if undo else None,
+                action=self._t("undo") if undo else None,
                 on_action=_on_action if undo else None,
             )
         )
@@ -2332,21 +2335,21 @@ class BudgetAnimalApp:
     def _t(self, key: str, **kwargs: object) -> str:
         return t(self._lang, key, **kwargs)
 
-    def _load_ui_language(self) -> str:
-        path = ui_prefs_path(self.store_path)
-        try:
-            payload = __import__("json").loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return "en"
-        language = str(payload.get("language", "en"))
-        return language if language in {"en", "el"} else "en"
+    def _set_theme(self, mode: str):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            self._mode = resolve_mode(mode)
+            self.p = palette_for(self._mode)
+            save_ui_prefs(self.store_path, language=self._lang, theme=self._mode)
+            self._apply_chrome()
+            if self._nav is not None:
+                selected = self._nav.selected_index
+                self.page.navigation_bar = self._build_nav()
+                self._nav = self.page.navigation_bar
+                self._nav.selected_index = selected
+            await self._refresh_current()
+            self.page.update()
 
-    def _save_ui_language(self, language: str) -> None:
-        path = ui_prefs_path(self.store_path)
-        try:
-            atomic_write_bytes(path, f'{{"language": "{language}"}}\n'.encode("utf-8"))
-        except OSError:
-            return
+        return _on_click
 
     def _launch_blob(self) -> str:
         parts = [
@@ -2370,13 +2373,21 @@ class BudgetAnimalApp:
                 return index
         return None
 
+    def _launch_theme(self) -> str | None:
+        blob = self._launch_blob()
+        if "theme=dark" in blob:
+            return DARK
+        if "theme=light" in blob:
+            return LIGHT
+        return None
+
     def _notice_banner(self, message: str) -> ft.Control:
         return ft.Container(
             padding=ft.Padding.symmetric(horizontal=12, vertical=10),
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=SURFACE,
-            border=ft.Border.all(1, AMBER),
-            content=ft.Text(message, size=13, color=AMBER),
+            bgcolor=self.p.surface,
+            border=ft.Border.all(1, self.p.warning),
+            content=ft.Text(message, size=13, color=self.p.warning),
         )
 
     def _filter_history(self, expenses: list[Expense]) -> list[Expense]:
@@ -2450,11 +2461,11 @@ class BudgetAnimalApp:
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
                             self._wordmark(),
-                            ft.Text(message, size=20, weight=ft.FontWeight.W_700, color=TEXT),
+                            ft.Text(message, size=20, weight=ft.FontWeight.W_700, color=self.p.text),
                             self._pin_field,
                             self._text_button(self._t("unlock"), self._try_unlock),
                             self._text_button(self._t("forgot_pin"), self._show_forgot_pin),
-                            ft.Text("", size=13, color=OVER, key="pin-error"),
+                            ft.Text("", size=13, color=self.p.negative, key="pin-error"),
                         ],
                     ),
                 )
@@ -2483,8 +2494,7 @@ class BudgetAnimalApp:
         self._pin_new = self._field(self._t("set_pin"), password=True, can_reveal_password=True)
         self._pin_confirm_field = self._field(self._t("confirm_pin"), password=True, can_reveal_password=True)
         rows: list[ft.Control] = [
-            self._wordmark(),
-            self._kicker(self._t("pin_lock")),
+            self._screen_title(self._t("pin_lock")),
             self._pin_new,
             self._pin_confirm_field,
         ]
@@ -2525,8 +2535,7 @@ class BudgetAnimalApp:
         self._pin_current_field = self._field(self._t("current_pin"), password=True, can_reveal_password=True)
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker(self._t("disable_pin")),
+            self._screen_title(self._t("disable_pin")),
             self._pin_current_field,
             self._text_button(self._t("disable_pin"), self._disable_pin),
             self._text_button(self._t("back"), self._back_settings),
@@ -2547,7 +2556,7 @@ class BudgetAnimalApp:
         try:
             await self._ledger.withdraw_counter_consent()
         except Exception:
-            self._toast("Couldn't save that.")
+            self._toast(self._t("couldnt_save"))
             return
         await self._show_settings()
         self.page.update()
@@ -2556,7 +2565,7 @@ class BudgetAnimalApp:
         try:
             json_path, csv_path = await export_personal_data(self._ledger, self.store_path.parent / "exports")
         except Exception:
-            self._toast("Couldn't export.")
+            self._toast(self._t("couldnt_export"))
             return
         self._toast(f"{self._t('exported')} {json_path.name}, {csv_path.name}")
 
@@ -2565,9 +2574,8 @@ class BudgetAnimalApp:
         self._wipe_field = self._field("DELETE / ΔΙΑΓΡΑΦΗ", value=self._wipe_draft)
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker(self._t("delete_all")),
-            ft.Text(self._t("delete_confirm_help"), size=14, color=MUTED),
+            self._screen_title(self._t("delete_all")),
+            ft.Text(self._t("delete_confirm_help"), size=14, color=self.p.muted),
             self._wipe_field,
             self._text_button(self._t("erase"), self._confirm_wipe),
             self._text_button(self._t("cancel"), self._back_settings),
@@ -2591,9 +2599,8 @@ class BudgetAnimalApp:
         policy = _privacy_text(self._lang)
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker(self._t("privacy_policy")),
-            ft.Text(policy, size=13, color=TEXT, selectable=True),
+            self._screen_title(self._t("privacy_policy")),
+            ft.Text(policy, size=13, color=self.p.text, selectable=True),
             self._text_button(self._t("back"), self._back_settings),
         ]
         self.page.update()
@@ -2602,11 +2609,11 @@ class BudgetAnimalApp:
         return ft.Container(
             height=48,
             border_radius=ft.BorderRadius.all(16),
-            bgcolor=MINT,
+            bgcolor=self.p.primary,
             alignment=ft.Alignment.CENTER,
             ink=True,
             on_click=self._focus_add_expense,
-            content=ft.Text(self._t("add_expense"), size=16, weight=ft.FontWeight.W_700, color=INK),
+            content=ft.Text(self._t("add_expense"), size=16, weight=ft.FontWeight.W_700, color=self.p.on_primary),
         )
 
     async def _focus_add_expense(self, _event: ft.Event[ft.Control] | None = None) -> None:
@@ -2626,10 +2633,10 @@ class BudgetAnimalApp:
         if self._onboarding_step <= 1:
             self._body.controls = [
                 self._wordmark(),
-                ft.Text(self._t("onboarding_welcome"), size=26, weight=ft.FontWeight.W_700, color=TEXT),
-                ft.Text(self._t("onboarding_step1"), size=15, color=TEXT),
-                ft.Text(f"{self._t('night_chip')}    {self._t('daily_chip')}", size=16, color=MINT),
-                ft.Text(self._t("responsible_use"), size=13, color=AMBER),
+                ft.Text(self._t("onboarding_welcome"), size=26, weight=ft.FontWeight.W_700, color=self.p.text),
+                ft.Text(self._t("onboarding_step1"), size=15, color=self.p.text),
+                ft.Text(f"{self._t('night_chip')}    {self._t('daily_chip')}", size=16, color=self.p.link),
+                ft.Text(self._t("responsible_use"), size=13, color=self.p.warning),
                 self._text_button(self._t("next"), self._onboarding_next),
                 self._text_button(self._t("skip"), self._onboarding_skip),
             ]
@@ -2640,8 +2647,8 @@ class BudgetAnimalApp:
             self._onboard_night_field = self._field(self._t("night_limit"), value=self._onboard_night or night_default)
             self._body.controls = [
                 self._wordmark(),
-                ft.Text(self._t("onboarding_limits"), size=26, weight=ft.FontWeight.W_700, color=TEXT),
-                ft.Text(self._t("onboarding_step2"), size=15, color=TEXT),
+                ft.Text(self._t("onboarding_limits"), size=26, weight=ft.FontWeight.W_700, color=self.p.text),
+                ft.Text(self._t("onboarding_step2"), size=15, color=self.p.text),
                 self._onboard_month_field,
                 self._onboard_night_field,
                 self._text_button(self._t("start"), self._onboarding_finish),
@@ -2711,8 +2718,8 @@ class BudgetAnimalApp:
                         spacing=14,
                         controls=[
                             self._wordmark(),
-                            ft.Text(self._t("forgot_pin"), size=22, weight=ft.FontWeight.W_700, color=TEXT),
-                            ft.Text(self._t("forgot_pin_help"), size=14, color=MUTED),
+                            ft.Text(self._t("forgot_pin"), size=22, weight=ft.FontWeight.W_700, color=self.p.text),
+                            ft.Text(self._t("forgot_pin_help"), size=14, color=self.p.muted),
                             self._wipe_field,
                             self._text_button(self._t("erase"), self._confirm_pin_wipe),
                             self._text_button(self._t("back"), self._back_to_pin_lock),
@@ -2752,9 +2759,8 @@ class BudgetAnimalApp:
         text = _doc_text(filename, self._lang)
         assert self._body is not None
         self._body.controls = [
-            self._wordmark(),
-            self._kicker(self._t(title_key)),
-            ft.Text(text, size=13, color=TEXT, selectable=True),
+            self._screen_title(self._t(title_key)),
+            ft.Text(text, size=13, color=self.p.text, selectable=True),
             self._text_button(self._t("back"), self._back_settings),
         ]
         self.page.update()
@@ -2765,7 +2771,7 @@ def _doc_text(filename: str, language: str) -> str:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        return "This document is stored on this device."
+        return t(language, "doc_missing")
     if language == "el" and "## Ελληνικά" in text:
         return text.split("## Ελληνικά", 1)[1].strip()
     if "## English" in text:
@@ -2779,7 +2785,7 @@ def _privacy_text(language: str) -> str:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        return "Local-first. No telemetry. Data stays on this device."
+        return t(language, "privacy_fallback")
     if language == "el" and "## Ελληνικά" in text:
         return text.split("## Ελληνικά", 1)[1].strip()
     if "## English" in text:

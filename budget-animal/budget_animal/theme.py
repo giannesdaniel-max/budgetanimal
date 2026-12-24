@@ -1,73 +1,243 @@
-"""Dark neon theme for a night out.
+"""Peach & Pistachio (light) and Grape Soda (dark) palettes.
 
-Colors live here so the screens stay consistent when later milestones add
-parties and groups. Category colors themselves are stored with each category.
+Category colors are stored as canonical swatches. Display maps those swatches
+to the active mode so a teal dot stays readable on peach and on grape.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import flet as ft
 
 from budget_animal.limits import LimitLevel
 
-BG = "#07060B"
-SURFACE = "#14121C"
-LINE = "#322B40"
-TEXT = "#F7F4FF"
-MUTED = "#A79FBE"
-PINK = "#FF2E97"
-CYAN = "#3DFFF3"
-LIME = "#D6FF4A"
-MINT = "#7CFFB2"
-AMBER = "#FFC14D"
-VIOLET = "#C9A6FF"
-INK = "#10281C"
-OVER = "#FF4D6A"
+LIGHT = "light"
+DARK = "dark"
+MODES = (LIGHT, DARK)
 
-COLOR_SWATCHES: tuple[str, ...] = (
-    CYAN,
-    PINK,
-    AMBER,
-    LIME,
-    VIOLET,
+# Old nightlife defaults. Existing stores still hold these hex values.
+OLD_NEON_SWATCHES: tuple[str, ...] = (
+    "#3DFFF3",
+    "#FF2E97",
+    "#FFC14D",
+    "#D6FF4A",
+    "#C9A6FF",
     "#7AA2FF",
     "#FF8A3D",
-    OVER,
+    "#FF4D6A",
 )
 
-LEVEL_COLOR = {
-    LimitLevel.OK: MINT,
-    LimitLevel.NEAR: AMBER,
-    LimitLevel.OVER: OVER,
-    LimitLevel.NONE: TEXT,
-}
+# Canonical stored colors (light-mode values). Index matches the picker.
+CANONICAL_SWATCHES: tuple[str, ...] = (
+    "#1E7F78",
+    "#B8326E",
+    "#9A6A00",
+    "#3F55B8",
+    "#7A45B8",
+    "#C45C26",
+    "#2F6B4F",
+    "#A33B5C",
+)
+
+LIGHT_CATEGORY_COLORS: tuple[str, ...] = CANONICAL_SWATCHES
+DARK_CATEGORY_COLORS: tuple[str, ...] = (
+    "#A0DAD1",
+    "#F5B2C9",
+    "#F5DBA4",
+    "#C4CBF5",
+    "#D9C4F5",
+    "#F0B48A",
+    "#B7D9C4",
+    "#F0B4C4",
+)
+
+_SWATCH_INDEX: dict[str, int] = {}
+for _index, _canonical in enumerate(CANONICAL_SWATCHES):
+    _SWATCH_INDEX[_canonical] = _index
+    _SWATCH_INDEX[DARK_CATEGORY_COLORS[_index]] = _index
+    _SWATCH_INDEX[OLD_NEON_SWATCHES[_index]] = _index
 
 
-def nightlife_theme() -> ft.Theme:
+def normalize_hex(value: str) -> str:
+    raw = (value or "").strip()
+    if not raw.startswith("#"):
+        raw = f"#{raw}"
+    return raw.upper()
+
+
+def swatch_index(color: str) -> int | None:
+    return _SWATCH_INDEX.get(normalize_hex(color))
+
+
+def canonical_category_color(color: str) -> str:
+    """Map an old neon default onto the new stored swatch. Leave custom colors."""
+
+    index = swatch_index(color)
+    if index is None:
+        return normalize_hex(color)
+    return CANONICAL_SWATCHES[index]
+
+
+def display_category_color(color: str, mode: str) -> str:
+    """Theme-aware paint for a stored category color."""
+
+    index = swatch_index(color)
+    if index is None:
+        return normalize_hex(color)
+    palette = DARK_CATEGORY_COLORS if mode == DARK else LIGHT_CATEGORY_COLORS
+    return palette[index]
+
+
+def migrate_category_colors(colors: list[str]) -> tuple[list[str], bool]:
+    migrated = [canonical_category_color(color) for color in colors]
+    return migrated, migrated != [normalize_hex(color) for color in colors]
+
+
+# Kept so older imports still resolve. New screens use Palette.swatches.
+COLOR_SWATCHES: tuple[str, ...] = CANONICAL_SWATCHES
+
+
+@dataclass(frozen=True, slots=True)
+class Palette:
+    mode: str
+    bg: str
+    surface: str
+    raised: str
+    line: str
+    text: str
+    muted: str
+    primary: str
+    on_primary: str
+    accent: str
+    positive: str
+    warning: str
+    negative: str
+    nav: str
+    track: str
+    category: tuple[str, ...]
+
+    @property
+    def swatches(self) -> tuple[str, ...]:
+        return self.category
+
+    @property
+    def level_color(self) -> dict[LimitLevel, str]:
+        return {
+            LimitLevel.OK: self.positive,
+            LimitLevel.NEAR: self.warning,
+            LimitLevel.OVER: self.negative,
+            LimitLevel.NONE: self.text,
+        }
+
+    def paint(self, stored: str) -> str:
+        return display_category_color(stored, self.mode)
+
+    @property
+    def link(self) -> str:
+        """Readable action text. Pistachio is too pale on peach."""
+
+        return self.primary if self.mode == DARK else self.positive
+
+
+LIGHT_PALETTE = Palette(
+    mode=LIGHT,
+    bg="#FBE6D2",
+    surface="#FFF9F2",
+    raised="#F3D6BC",
+    line="#E2C3A6",
+    text="#2A2233",
+    muted="#6F6478",
+    primary="#9EDC8A",
+    on_primary="#1B2A12",
+    accent="#FF7A59",
+    positive="#1F8A5B",
+    warning="#B86E00",
+    negative="#D63A52",
+    nav="#F6DCC4",
+    track="#E8CDB4",
+    category=LIGHT_CATEGORY_COLORS,
+)
+
+DARK_PALETTE = Palette(
+    mode=DARK,
+    bg="#17121F",
+    surface="#221A2E",
+    raised="#2D2339",
+    line="#3B2F4A",
+    text="#F8F1FF",
+    muted="#B7A9C9",
+    primary="#C9E887",
+    on_primary="#1A2208",
+    accent="#F5A4BD",
+    positive="#91D7B4",
+    warning="#F5D17F",
+    negative="#F58691",
+    nav="#1C1626",
+    track="#3B2F4A",
+    category=DARK_CATEGORY_COLORS,
+)
+
+
+def palette_for(mode: str) -> Palette:
+    return DARK_PALETTE if mode == DARK else LIGHT_PALETTE
+
+
+def resolve_mode(value: object) -> str:
+    text = str(value or "").strip().lower()
+    return DARK if text == DARK else LIGHT
+
+
+# Type, space, and radius scales used by the screens.
+TYPE_DISPLAY = 32
+TYPE_TITLE = 22
+TYPE_BODY = 16
+TYPE_SMALL = 14
+TYPE_CAPTION = 13
+SPACE_XS = 4
+SPACE_SM = 8
+SPACE_MD = 12
+SPACE_LG = 16
+SPACE_XL = 24
+RADIUS_SM = 12
+RADIUS_MD = 16
+RADIUS_LG = 20
+FONT_FAMILY = "Nunito"
+
+
+def app_theme(palette: Palette) -> ft.Theme:
     return ft.Theme(
+        font_family=FONT_FAMILY,
         color_scheme=ft.ColorScheme(
-            primary=MINT,
-            on_primary=INK,
-            secondary=CYAN,
-            on_secondary=INK,
-            tertiary=LIME,
-            on_tertiary=INK,
-            surface=BG,
-            on_surface=TEXT,
-            on_surface_variant=MUTED,
-            outline=LINE,
-            error="#FF5C7A",
+            primary=palette.primary,
+            on_primary=palette.on_primary,
+            secondary=palette.accent,
+            on_secondary=palette.text,
+            tertiary=palette.positive,
+            on_tertiary=palette.on_primary,
+            surface=palette.bg,
+            on_surface=palette.text,
+            on_surface_variant=palette.muted,
+            outline=palette.line,
+            error=palette.negative,
         ),
-        scaffold_bgcolor=BG,
+        scaffold_bgcolor=palette.bg,
         navigation_bar_theme=ft.NavigationBarTheme(
-            bgcolor="#100E18",
-            indicator_color=ft.Colors.with_opacity(0.28, MINT),
+            bgcolor=palette.nav,
+            indicator_color=ft.Colors.with_opacity(0.35, palette.primary),
             elevation=0,
             height=64,
             label_text_style=ft.TextStyle(
-                size=10,
+                size=12,
                 weight=ft.FontWeight.W_600,
                 letter_spacing=0,
+                font_family=FONT_FAMILY,
             ),
         ),
     )
+
+
+def nightlife_theme() -> ft.Theme:
+    """Compatibility alias. The app now uses Peach & Pistachio or Grape Soda."""
+
+    return app_theme(DARK_PALETTE)

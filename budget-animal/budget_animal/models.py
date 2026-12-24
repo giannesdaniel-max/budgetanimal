@@ -15,6 +15,7 @@ from uuid import uuid4
 from budget_animal.errors import ExpenseError
 from budget_animal.kinds import DAILY, NIGHT, infer_kind
 from budget_animal.sanitize import reject_non_finite, sanitize_optional_text, sanitize_text
+from budget_animal.theme import CANONICAL_SWATCHES, canonical_category_color
 
 # A single night out can be expensive, but a six-figure typo should not stick.
 MAX_AMOUNT_CENTS = 999_999
@@ -66,11 +67,11 @@ def default_categories() -> list[SpendingCategory]:
     """The original five, with stable ids so older expenses still match."""
 
     return [
-        SpendingCategory("drinks", "Drinks", "🍸", "#3DFFF3", 0, NIGHT),
-        SpendingCategory("entry", "Entry", "🎟️", "#FF2E97", 1, NIGHT),
-        SpendingCategory("taxi", "Taxi", "🚕", "#FFC14D", 2, NIGHT),
-        SpendingCategory("food", "Food", "🍔", "#D6FF4A", 3, DAILY),
-        SpendingCategory("other", "Other", "⚡", "#C9A6FF", 4, DAILY),
+        SpendingCategory("drinks", "Drinks", "🍸", CANONICAL_SWATCHES[0], 0, NIGHT),
+        SpendingCategory("entry", "Entry", "🎟️", CANONICAL_SWATCHES[1], 1, NIGHT),
+        SpendingCategory("taxi", "Taxi", "🚕", CANONICAL_SWATCHES[2], 2, NIGHT),
+        SpendingCategory("food", "Food", "🍔", CANONICAL_SWATCHES[3], 3, DAILY),
+        SpendingCategory("other", "Other", "⚡", CANONICAL_SWATCHES[4], 4, DAILY),
     ]
 
 
@@ -92,6 +93,7 @@ def new_category(
         raise ExpenseError("Add an emoji.")
     if _COLOR_RE.fullmatch(color) is None:
         raise ExpenseError("Pick a color.")
+    color = canonical_category_color(color)
     if isinstance(position, bool) or not isinstance(position, int) or position < 0:
         raise ExpenseError("Category order is invalid.")
     key = (category_id or str(uuid4())).strip()

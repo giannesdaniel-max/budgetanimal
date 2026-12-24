@@ -27,8 +27,8 @@ def test_pyproject_has_android_web_and_desktop_sections():
     assert flet["android"]["bundle_id"] == "com.budgetanimal.app"
     assert flet["android"]["adaptive_icon_background"] == "#0B0F14"
     assert flet["web"]["title"] == "Budget Animal"
-    assert flet["web"]["theme_color"] == "#7CFFB2"
-    assert flet["web"]["background_color"] == "#0B0F14"
+    assert flet["web"]["theme_color"] == "#9EDC8A"
+    assert flet["web"]["background_color"] == "#FBE6D2"
 
 
 def test_play_and_adaptive_assets_have_required_sizes():

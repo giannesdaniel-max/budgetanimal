@@ -1,6 +1,6 @@
 # Budget Animal
 
-A nightlife spending log for people who would rather be on the dance floor than in a spreadsheet. Euro only. The app has a dark neon theme, quick expense entry, night and month limits, and categories you can mark as a night out or as daily spending.
+A nightlife spending log for people who would rather be on the dance floor than in a spreadsheet. Euro only. The app has light (Peach & Pistachio) and dark (Grape Soda) themes, quick expense entry, night and month limits, and categories you can mark as a night out or as daily spending.
 
 Drinks stays selected, so a round at a chip price is one tap. Anything else is two: pick a category, then an amount. A note is optional and never blocks the save.
 
@@ -92,7 +92,8 @@ budget-animal/
   main.py                      # flet run
   budget_animal/
     app.py                     # screens
-    theme.py                   # dark neon colors
+    theme.py                   # light and dark palettes
+    prefs.py                   # language and theme choice
     models.py                  # euros as cents, categories, counters
     kinds.py                   # night versus daily, date chip
     ledger.py                  # log, limits, counters
@@ -117,7 +118,7 @@ budget-animal/
   tests/
 ```
 
-Chip amounts are €5, €8, €10, €15, €20, plus the last amounts you used. The screens follow English or Ελληνικά.
+Chip amounts are €5, €8, €10, €15, €20, plus the last amounts you used. The screens follow English or Ελληνικά. Nunito is bundled in `assets/fonts`.
 
 The bottom bar has Home, Plans, Categories, History, and Settings. Home is this month: the total of every category, the month limit (green, orange from 80%, red when it is passed), a breakdown, and the tiles you tap to log a round. A date chip sits on the entry. Before noon, a night-out category defaults to last night. From noon, it defaults to tonight. A daily category defaults to today. One tap flips that pair. Other date picks a calendar day. Logging stays one or two taps.
 
@@ -127,7 +128,7 @@ Plans: the night limit is night-out only. The month limit is everything. Tonight
 
 Categories: each one is Night out (moon) or Daily (sun), chosen when you create or edit it. Deleting a category that already has rounds archives it.
 
-Settings: language, limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export, typed delete-all, the privacy policy, and the app version. There is no night-end hour.
+Settings: language, appearance (Light or Dark), limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export, typed delete-all, the privacy policy, and the app version. The appearance choice is saved next to the language choice and survives restart. There is no night-end hour.
 
 Home shows month pace against a linear day-of-month budget and a daily allowance for the days left. History has live search, night/daily chips, and a five-second undo. Categories show each share of the month and an optional category limit.
 
@@ -139,7 +140,7 @@ Counters are off until you turn them on. The consent screen says a count can be 
 
 Home has Last night recap. It shows night-out spending as percentages, the night limit, counters if they are on, and one rotating comment. The English and Greek lines roast the shape of the night. They do not suggest drinking or smoking more.
 
-Share card builds a 1080×1920 PNG in the dark mint style: date, a title from the category mix, percentages, the comment, and the app name. Amounts are never on the card. Counters appear on it only if you tick Include counters at share time.
+Share card builds a 1080×1920 PNG in the current light or dark palette: date, a title from the category mix, percentages, the comment, and the app name. Amounts are never on the card. Counters appear on it only if you tick Include counters at share time.
 
 On a built iOS or Android app, Share opens the system share sheet (`ft.Share.share_files` with the PNG path). On web and desktop, path sharing is not available: the browser's share gesture is gone by the time Python runs, and the file lives next to the data file. The app saves `cards/<date>.png` beside the JSON store and shows that path. A web download of the bytes is not relied on.
 
