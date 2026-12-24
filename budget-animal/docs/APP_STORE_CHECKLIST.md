@@ -10,7 +10,7 @@ Share cards show category percentages only. They never include euro amounts. Cou
 
 To delete all data: Settings → Delete all data → type DELETE or ΔΙΑΓΡΑΦΗ.
 
-An optional PIN can be enabled in Settings. A forgotten PIN cannot be recovered. The lock screen offers Forgot PIN, which erases local data after the same typed confirmation so the reviewer is never permanently locked out.
+An optional PIN can be enabled in Settings. A forgotten PIN cannot be recovered. The lock screen offers Forgot PIN, which erases local data after the same typed confirmation, so the reviewer is never permanently locked out.
 
 The app does not provide financial advice.
 

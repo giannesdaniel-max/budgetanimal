@@ -11,7 +11,7 @@ Budget Animal works offline. There is no login.
 - I forgot my PIN. The PIN cannot be recovered. On the lock screen tap Forgot PIN and erase local data with the typed confirmation.
 - Counters stay off until you consent. Withdraw consent in Settings.
 
-**Troubleshooting**
+**If something looks wrong**
 - If the store file is damaged, the app restores the last backup or starts empty and shows a notice.
 - Encryption and the OS keyring are optional. If they are unavailable, the app keeps working with a local fallback.
 
@@ -23,13 +23,13 @@ Open an issue on the GitHub repository that ships this app. There is no separate
 Το Budget Animal δουλεύει εκτός σύνδεσης. Δεν υπάρχει σύνδεση λογαριασμού.
 
 **Συχνές ερωτήσεις**
-- Πού είναι τα δεδομένα; Σε αυτή τη συσκευή.
+- Πού είναι τα δεδομένα; Σε αυτή τη συσκευή, στο τοπικό αρχείο.
 - Πώς κάνω εξαγωγή; Ρυθμίσεις → Εξαγωγή δεδομένων.
 - Πώς διαγράφω τα πάντα; Ρυθμίσεις → Διαγραφή όλων και μετά `DELETE` ή `ΔΙΑΓΡΑΦΗ`.
 - Ξέχασα το PIN. Δεν ανακτάται. Στην οθόνη κλειδώματος πάτα Ξέχασες το PIN και διέγραψε τα τοπικά δεδομένα με την επιβεβαίωση.
-- Τα σύνολα μένουν κλειστά μέχρι να συναινέσεις. Η απόσυρση γίνεται από τις Ρυθμίσεις.
+- Οι μετρητές μένουν κλειστοί μέχρι να συναινέσεις. Η απόσυρση γίνεται από τις Ρυθμίσεις.
 
-**Αντιμετώπιση**
+**Αν κάτι δεν πάει καλά**
 - Αν το αρχείο χαλάσει, η εφαρμογή επαναφέρει το τελευταίο αντίγραφο ή ξεκινά άδεια και δείχνει ειδοποίηση.
 - Η κρυπτογράφηση και το keyring είναι προαιρετικά. Αν λείπουν, η εφαρμογή συνεχίζει με τοπική εναλλακτική.
 

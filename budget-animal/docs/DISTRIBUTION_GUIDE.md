@@ -1,6 +1,6 @@
 # Distribution guide
 
-All commands run from `budget-animal/` after `pip install -r requirements.txt`.
+These commands run from `budget-animal/` after `pip install -r requirements.txt`.
 
 ## Rebuild icons from a master logo
 
@@ -22,9 +22,9 @@ This writes the store icon, Play 512 icon, adaptive foreground, favicon, splash,
 | macOS | `flet build macos` |
 | Linux | `flet build linux` |
 
-## Host Privacy Policy and Support
+## Host the privacy policy and support pages
 
-Publish these files as static pages:
+The store listings need public URLs. Publish these files as static pages:
 
 - `docs/PRIVACY_POLICY.md`
 - `docs/TERMS_OF_USE.md`
@@ -34,4 +34,4 @@ GitHub Pages: commit the rendered HTML or Markdown to a `gh-pages` branch and po
 
 Netlify: create a site whose publish directory contains the same three documents, then paste the HTTPS URLs into App Store Connect and Play Console.
 
-The in-app Settings screens already show the same documents offline.
+Settings in the app already shows the same documents offline. Hosting them is for the store forms, not for the app to keep working.
