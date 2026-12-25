@@ -72,6 +72,8 @@ from budget_animal.reminders import (
 )
 from budget_animal.paths import default_store_path
 from budget_animal.prefs import load_ui_prefs, save_ui_prefs
+from budget_animal.spinner import SpinningLogo, logo_image
+from budget_animal.windows_launch import icon_path
 from budget_animal.repository import JsonFileBudgetRepository, MissingEncryptionKeyError, RepositoryError
 from budget_animal.theme import (
     COLOR_SWATCHES,
@@ -173,12 +175,18 @@ class BudgetAnimalApp:
         self._onboard_month = ""
         self._onboard_night = ""
         self._pin_recovery = False
+        self._busy_overlay: ft.Control | None = None
+        self._busy_spinner: SpinningLogo | None = None
+        self._busy_count = 0
+        self._startup_spinner: SpinningLogo | None = None
 
     async def mount(self) -> None:
         self._apply_chrome()
         self._file_picker = ft.FilePicker()
         self.page.services.append(self._file_picker)
+        self._show_startup_loader()
         if self._pin.enabled() and not self._unlocked:
+            self._clear_startup_loader()
             self._show_pin_lock()
             return
         await self._boot()
@@ -235,6 +243,8 @@ class BudgetAnimalApp:
                     await self._open_tab(start_tab)
                 else:
                     await self._show_home()
+        self._clear_startup_loader()
+        self.page.controls.clear()
         self.page.add(self._shell())
 
     def _apply_chrome(self) -> None:
@@ -255,6 +265,9 @@ class BudgetAnimalApp:
         page.window.height = 880
         page.window.min_width = 360
         page.window.min_height = 640
+        ico = icon_path()
+        if ico.is_file():
+            page.window.icon = str(ico.resolve())
 
     def _shell(self) -> ft.Control:
         assert self._body is not None
@@ -274,7 +287,84 @@ class BudgetAnimalApp:
             ),
         )
 
+    def _show_startup_loader(self) -> None:
+        self.page.controls.clear()
+        self._startup_spinner = SpinningLogo(size=88)
+        self.page.add(
+            ft.SafeArea(
+                content=ft.Container(
+                    expand=True,
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Column(
+                        tight=True,
+                        spacing=16,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            self._startup_spinner,
+                            ft.Text(
+                                "Budget Animal",
+                                size=20,
+                                weight=ft.FontWeight.W_700,
+                                color=self.p.text,
+                            ),
+                            ft.Text(self._t("loading"), size=14, color=self.p.muted),
+                        ],
+                    ),
+                )
+            )
+        )
+        self.page.update()
+
+    def _clear_startup_loader(self) -> None:
+        spinner = self._startup_spinner
+        self._startup_spinner = None
+        if spinner is not None:
+            spinner.spinning = False
+            spinner.stop()
+
+    def _show_busy(self) -> None:
+        self._busy_count += 1
+        if self._busy_overlay is not None:
+            return
+        spinner = SpinningLogo(size=72)
+        overlay = ft.Container(
+            expand=True,
+            bgcolor=ft.Colors.with_opacity(0.62, "#0D0D0D"),
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                tight=True,
+                spacing=12,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    spinner,
+                    ft.Text(self._t("loading"), size=14, color="#F7F4FF"),
+                ],
+            ),
+        )
+        self._busy_spinner = spinner
+        self._busy_overlay = overlay
+        self.page.overlay.append(overlay)
+        self.page.update()
+
+    def _hide_busy(self) -> None:
+        if self._busy_count > 0:
+            self._busy_count -= 1
+        if self._busy_count:
+            return
+        spinner = self._busy_spinner
+        overlay = self._busy_overlay
+        self._busy_spinner = None
+        self._busy_overlay = None
+        if spinner is not None:
+            spinner.spinning = False
+            spinner.stop()
+        if overlay is not None and overlay in self.page.overlay:
+            self.page.overlay.remove(overlay)
+        self.page.update()
+
     def _show_storage_error(self, message: str) -> None:
+        self._clear_startup_loader()
+        self.page.controls.clear()
         self.page.add(
             ft.SafeArea(
                 content=ft.Container(
@@ -1553,6 +1643,7 @@ class BudgetAnimalApp:
                 if count
             )
         path = self.store_path.parent / "cards" / f"{recap.night.isoformat()}.png"
+        self._show_busy()
         try:
             render_story_card(
                 recap,
@@ -1562,8 +1653,10 @@ class BudgetAnimalApp:
                 mode=self._mode,
             )
         except (OSError, ValueError) as exc:
+            self._hide_busy()
             self._toast(str(exc))
             return
+        self._hide_busy()
         shared = await self._try_share(path)
         if shared:
             self._toast(self._t("share_opened"))
@@ -2355,12 +2448,7 @@ class BudgetAnimalApp:
             spacing=SPACE_SM,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                ft.Container(
-                    width=10,
-                    height=10,
-                    bgcolor=self.p.primary,
-                    border_radius=ft.BorderRadius.all(10),
-                ),
+                logo_image(22),
                 ft.Text(
                     "Budget Animal",
                     style=ft.TextStyle(
@@ -2702,8 +2790,12 @@ class BudgetAnimalApp:
 
     def _set_encryption(self, enabled: bool):
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
-            await self._patch_settings(encryption_enabled=enabled)
-            await self._show_settings()
+            self._show_busy()
+            try:
+                await self._patch_settings(encryption_enabled=enabled)
+                await self._show_settings()
+            finally:
+                self._hide_busy()
             self.page.update()
 
         return _on_click
@@ -2750,6 +2842,7 @@ class BudgetAnimalApp:
         if self._pin.unlock(pin):
             self._unlocked = True
             self.page.controls.clear()
+            self._show_startup_loader()
             await self._boot()
             self.page.update()
             return
@@ -2830,11 +2923,14 @@ class BudgetAnimalApp:
         self.page.update()
 
     async def _export_data(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._show_busy()
         try:
             json_path, csv_path = await export_personal_data(self._ledger, self.store_path.parent / "exports")
         except Exception:
+            self._hide_busy()
             self._toast(self._t("couldnt_export"))
             return
+        self._hide_busy()
         self._toast(self._t("exported_to", folder=str(json_path.parent)))
 
     async def _open_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
@@ -2852,11 +2948,14 @@ class BudgetAnimalApp:
 
     async def _confirm_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
         typed = self._wipe_field.value or ""
+        self._show_busy()
         try:
             await erase_all_data(self._ledger, typed)
         except ExpenseError as exc:
+            self._hide_busy()
             self._toast(str(exc))
             return
+        self._hide_busy()
         self._wipe_draft = ""
         prefs = load_ui_prefs(self.store_path)
         self._lang = prefs["language"]
@@ -2911,6 +3010,7 @@ class BudgetAnimalApp:
     async def _prepare_restore(self, _event: ft.Event[ft.Control] | None = None) -> None:
         raw_path = (self._restore_field.value if getattr(self, "_restore_field", None) is not None else "") or ""
         self._restore_draft = raw_path
+        self._show_busy()
         try:
             path = Path(raw_path) if raw_path else None
             if path is not None and path.exists():
@@ -2924,8 +3024,10 @@ class BudgetAnimalApp:
             else:
                 raise RestoreError("missing")
         except (RestoreError, OSError):
+            self._hide_busy()
             self._toast(self._t("restore_invalid"))
             return
+        self._hide_busy()
         self._restore_ready = True
         assert self._body is not None
         self._body.controls = [
@@ -2939,6 +3041,7 @@ class BudgetAnimalApp:
     async def _confirm_restore(self, _event: ft.Event[ft.Control] | None = None) -> None:
         if not self._restore_ready:
             return
+        self._show_busy()
         try:
             path = Path(self._restore_draft) if self._restore_draft else None
             if path is not None and path.exists():
@@ -2948,8 +3051,10 @@ class BudgetAnimalApp:
             else:
                 raise RestoreError("missing")
         except (RestoreError, RepositoryError, OSError):
+            self._hide_busy()
             self._toast(self._t("restore_invalid"))
             return
+        self._hide_busy()
         self._restore_bytes = None
         self._restore_ready = False
         self._toast(self._t("restored"))
@@ -3218,6 +3323,7 @@ class BudgetAnimalApp:
         self._unlocked = True
         self._pin_recovery = False
         self.page.controls.clear()
+        self._show_startup_loader()
         await self._boot()
         self.page.update()
 

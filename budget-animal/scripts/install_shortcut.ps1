@@ -223,5 +223,12 @@ if ($Desktop) {
 }
 
 Write-Host ""
+# Refresh the Windows icon cache so a replaced budget_animal.ico shows up
+# on the shortcut, Start Menu, and pinned Taskbar button.
+$Ie4u = Join-Path $env:SystemRoot "System32\ie4uinit.exe"
+if (Test-Path $Ie4u) {
+    & $Ie4u -show
+}
+
 Write-Host "Budget Animal will start with pythonw.exe, so no console window appears."
 Write-Host "Next: Open Start, search Budget Animal, right-click -> Pin to taskbar"
