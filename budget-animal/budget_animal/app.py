@@ -20,11 +20,17 @@ from budget_animal.crypto import encryption_status
 from budget_animal.display import (
     format_clock,
     group_by_night,
-    logged_on_this_night,
     month_label,
     night_heading,
     night_possessive,
     rounds_label,
+)
+from budget_animal.history import (
+    HISTORY_PAGE_SIZE,
+    filter_history,
+    history_total_cents,
+    months_in_history,
+    paginate_history,
 )
 from budget_animal.kinds import (
     DAILY,
@@ -43,10 +49,10 @@ from budget_animal.onboarding import (
 from budget_animal.ledger import HomeSnapshot, Ledger, LimitWarning, LogResult, Progress
 from budget_animal.limits import LimitCrossing, LimitLevel, bar_fraction
 from budget_animal.models import (
-    DEFAULT_NIGHT_END,
     QUICK_AMOUNT_EUROS,
     Expense,
     ExpenseError,
+    RecurringExpense,
     SpendingCategory,
     format_eur,
     parse_amount_to_cents,
@@ -54,7 +60,9 @@ from budget_animal.models import (
     parse_limit_to_cents,
 )
 from budget_animal.pin import PinError, PinStore
-from budget_animal.privacy import erase_all_data, export_personal_data
+from budget_animal.months import month_key, shift_month
+from budget_animal.privacy import erase_all_data, export_personal_data, restore_personal_data
+from budget_animal.restore import RestoreError
 from budget_animal.recap import build_recap
 from budget_animal.reminders import (
     NOTIFICATION_PAYLOAD,
@@ -64,7 +72,7 @@ from budget_animal.reminders import (
 )
 from budget_animal.paths import default_store_path
 from budget_animal.prefs import load_ui_prefs, save_ui_prefs
-from budget_animal.repository import JsonFileBudgetRepository, RepositoryError
+from budget_animal.repository import JsonFileBudgetRepository, MissingEncryptionKeyError, RepositoryError
 from budget_animal.theme import (
     COLOR_SWATCHES,
     DARK,
@@ -107,6 +115,22 @@ class BudgetAnimalApp:
         self._history_query = ""
         self._history_kind = "all"
         self._history_category = ""
+        self._history_year: int | None = None
+        self._history_month: int | None = None
+        self._history_limit = HISTORY_PAGE_SIZE
+        self._history_search: ft.TextField | None = None
+        self._history_results: ft.Column | None = None
+        self._history_summary: ft.Text | None = None
+        self._history_chips: ft.Row | None = None
+        self._view_year: int | None = None
+        self._view_month: int | None = None
+        self._restore_draft = ""
+        self._restore_bytes: bytes | None = None
+        self._restore_ready = False
+        self._recurring_name = ""
+        self._recurring_amount = ""
+        self._recurring_category = "other"
+        self._file_picker: ft.FilePicker | None = None
         self._pin_draft = ""
         self._pin_confirm = ""
         self._pin_current = ""
@@ -152,6 +176,8 @@ class BudgetAnimalApp:
 
     async def mount(self) -> None:
         self._apply_chrome()
+        self._file_picker = ft.FilePicker()
+        self.page.services.append(self._file_picker)
         if self._pin.enabled() and not self._unlocked:
             self._show_pin_lock()
             return
@@ -160,6 +186,9 @@ class BudgetAnimalApp:
     async def _boot(self) -> None:
         try:
             await self._ledger.categories()
+        except MissingEncryptionKeyError:
+            self._show_storage_error(self._t("missing_key"))
+            return
         except RepositoryError as exc:
             self._show_storage_error(str(exc))
             return
@@ -276,7 +305,8 @@ class BudgetAnimalApp:
     async def _show_home(self) -> None:
         self._tab = 0
         self._screen = "home"
-        home = await self._ledger.home()
+        view_year, view_month = self._viewed_month()
+        home = await self._ledger.home(year=view_year, month=view_month)
         categories = await self._remember_categories()
         active = [category for category in categories if not category.archived]
         if active and self.selected_id not in {category.id for category in active}:
@@ -289,8 +319,10 @@ class BudgetAnimalApp:
         if settings.counters_enabled and self._entry_kind == NIGHT and self._entry_night is not None:
             self._counter_cache = await self._ledger.counters_for(self._entry_night)
         expenses = await self._ledger.expenses()
-        pace = await self._ledger.pace()
+        pace = await self._ledger.pace(year=view_year, month=view_month)
+        comparison = await self._ledger.month_comparison(year=view_year, month=view_month)
         recent = await self._ledger.recent_amounts()
+        recurring = await self._ledger.list_recurring()
         self._error = ft.Text("", size=13, color=self.p.negative, visible=False)
         self._amount_field = self._field(
             self._t("other_amount"),
@@ -335,7 +367,10 @@ class BudgetAnimalApp:
             controls.append(self._notice_banner(self._recovery_notice))
         controls.extend(
             [
-                self._month_card(home, expenses, categories, pace),
+                self._month_nav(view_year, view_month),
+                self._month_card(home, expenses, categories, pace, comparison),
+                self._category_caps(home, expenses, categories),
+                self._recurring_home(recurring),
                 self._add_expense_button(),
                 self._kicker(self._t("log_round")),
                 ft.Row(
@@ -364,6 +399,7 @@ class BudgetAnimalApp:
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[self._amount_field, add_button],
                     ),
+                    self._split_row(),
                     self._note_field,
                     self._date_chip(selected.kind if selected is not None else NIGHT),
                     self._counter_row(settings),
@@ -381,69 +417,28 @@ class BudgetAnimalApp:
         self._note_field = None
         await self._remember_categories()
         expenses = await self._ledger.expenses()
-        home = await self._ledger.home()
-        categories = list(self._categories.values())
-        filtered = self._filter_history(expenses)
         self._history_search = self._field(
             self._t("search"),
             value=self._history_query,
             on_change=self._on_history_search,
         )
-        chips = [
-            self._choice_chip(
-                self._t("filter_all"),
-                selected=self._history_kind == "all",
-                on_click=self._set_history_kind("all"),
-            ),
-            self._choice_chip(
-                self._t("filter_night"),
-                selected=self._history_kind == NIGHT,
-                on_click=self._set_history_kind(NIGHT),
-            ),
-            self._choice_chip(
-                self._t("filter_daily"),
-                selected=self._history_kind == DAILY,
-                on_click=self._set_history_kind(DAILY),
-            ),
-        ]
-        for category in categories:
-            if category.archived:
-                continue
-            chips.append(
-                self._choice_chip(
-                    f"{category.emoji} {category.name}",
-                    selected=self._history_category == category.id,
-                    on_click=self._set_history_category(category.id),
-                )
-            )
-        controls: list[ft.Control] = [
-            self._screen_title(self._t("history_title")),
-            ft.Text(rounds_label(len(filtered), self._lang), size=TYPE_CAPTION, color=self.p.muted),
-            self._history_search,
-            ft.Row(wrap=True, spacing=8, run_spacing=8, controls=chips),
-        ]
-        if not expenses:
-            controls.append(self._empty_history())
-        elif not filtered:
-            controls.append(ft.Text(self._t("no_matches"), size=14, color=self.p.muted))
-        else:
-            for night, items in group_by_night(filtered):
-                spent = sum(item.amount_cents for item in items)
-                controls.append(
-                    ft.Row(
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        controls=[
-                            self._kicker(night_heading(night, tonight=home.tonight, language=self._lang)),
-                            ft.Text(format_eur(spent), size=13, weight=ft.FontWeight.W_700, color=self.p.text),
-                        ],
-                    )
-                )
-                controls.extend(
-                    self._expense_row(item, editable=True, night_end=DEFAULT_NIGHT_END)
-                    for item in items
-                )
+        self._history_chips = ft.Row(
+            wrap=True,
+            spacing=8,
+            run_spacing=8,
+            controls=self._history_chip_controls(expenses),
+        )
+        self._history_summary = ft.Text("", size=TYPE_CAPTION, color=self.p.muted)
+        self._history_results = ft.Column(spacing=8, controls=[])
+        await self._fill_history_results()
         assert self._body is not None
-        self._body.controls = controls
+        self._body.controls = [
+            self._screen_title(self._t("history_title")),
+            self._history_summary,
+            self._history_search,
+            self._history_chips,
+            self._history_results,
+        ]
 
     async def _show_plans(self) -> None:
         self._tab = 1
@@ -646,6 +641,8 @@ class BudgetAnimalApp:
                 else []
             ),
             self._text_button(self._t("export_data"), self._export_data),
+            self._text_button(self._t("restore_backup"), self._open_restore),
+            self._text_button(self._t("recurring"), self._open_recurring),
             self._text_button(self._t("delete_all"), self._open_wipe),
             ft.Text(self._t("responsible_use"), size=13, color=self.p.warning),
             self._text_button(self._t("privacy_policy"), self._show_privacy),
@@ -899,6 +896,12 @@ class BudgetAnimalApp:
             await self._show_counters()
         elif self._screen == "counters-off":
             await self._show_counters_off()
+        elif self._screen == "restore":
+            await self._open_restore()
+        elif self._screen == "recurring":
+            await self._open_recurring()
+        elif self._screen == "history" or self._tab == 3:
+            await self._show_history()
         else:
             await self._open_tab(self._tab if self._tab >= 0 else 0)
 
@@ -1796,12 +1799,175 @@ class BudgetAnimalApp:
     def _is_web(self) -> bool:
         return bool(getattr(self.page, "web", False))
 
+    def _viewed_month(self) -> tuple[int, int]:
+        today = date.today()
+        year = self._view_year or today.year
+        month = self._view_month or today.month
+        return year, month
+
+    def _month_nav(self, year: int, month: int) -> ft.Control:
+        today = date.today()
+        can_next = (year, month) < (today.year, today.month)
+        return ft.Row(
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                self._text_button(self._t("prev_month"), self._shift_home_month(-1)),
+                ft.Text(month_label(year, month, self._lang), size=14, weight=ft.FontWeight.W_700, color=self.p.text),
+                self._text_button(self._t("next_month"), self._shift_home_month(1) if can_next else None),
+            ],
+        )
+
+    def _shift_home_month(self, delta: int):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            year, month = self._viewed_month()
+            year, month = shift_month(year, month, delta)
+            today = date.today()
+            if (year, month) > (today.year, today.month):
+                return
+            self._view_year = year
+            self._view_month = month
+            await self._show_home()
+            self.page.update()
+
+        return _on_click
+
+    def _comparison_line(self, current: int, previous: int) -> ft.Control:
+        if current == previous:
+            text = self._t("vs_last_month_same")
+        elif current > previous:
+            text = self._t("vs_last_month_more", amount=format_eur(current - previous))
+        else:
+            text = self._t("vs_last_month_less", amount=format_eur(previous - current))
+        return ft.Text(text, size=TYPE_CAPTION, color=self.p.muted)
+
+    def _category_caps(
+        self,
+        home: HomeSnapshot,
+        expenses: list[Expense],
+        categories: list[SpendingCategory],
+    ) -> ft.Control:
+        capped = [category for category in categories if not category.archived and category.month_limit_cents]
+        if not capped:
+            return ft.Container()
+        totals: dict[str, int] = {}
+        for expense in expenses:
+            if expense.night_date.year == home.month_year and expense.night_date.month == home.month:
+                totals[expense.category_id] = totals.get(expense.category_id, 0) + expense.amount_cents
+        rows: list[ft.Control] = [self._kicker(self._t("category_caps"))]
+        for category in capped:
+            spent = totals.get(category.id, 0)
+            limit = category.month_limit_cents or 0
+            level = LimitLevel.OVER if spent >= limit else (LimitLevel.NEAR if spent * 10 >= limit * 8 else LimitLevel.OK)
+            color = self.p.level_color[level]
+            label = {
+                LimitLevel.OK: self._t("on_track"),
+                LimitLevel.NEAR: self._t("near_limit"),
+                LimitLevel.OVER: self._t("over_limit"),
+            }[level]
+            fraction = bar_fraction(spent, limit) or 0
+            rows.append(
+                ft.Column(
+                    spacing=4,
+                    controls=[
+                        ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            controls=[
+                                ft.Text(f"{category.emoji} {category.name}", size=13, color=self.p.text),
+                                ft.Text(
+                                    f"{format_eur(spent)} / {format_eur(limit)}",
+                                    size=12,
+                                    weight=ft.FontWeight.W_700,
+                                    color=color,
+                                ),
+                            ],
+                        ),
+                        ft.ProgressBar(value=fraction, color=color, bgcolor=self.p.track, bar_height=8),
+                        ft.Text(label, size=12, color=color),
+                    ],
+                )
+            )
+        return ft.Column(spacing=8, controls=rows)
+
+    def _recurring_home(self, items: list[RecurringExpense]) -> ft.Control:
+        if not items:
+            return ft.Container()
+        today = date.today()
+        key = month_key(today.year, today.month)
+        rows: list[ft.Control] = [self._kicker(self._t("recurring"))]
+        for item in items:
+            logged = item.last_logged_month == key
+            rows.append(
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text(f"{item.name}  {format_eur(item.amount_cents)}", size=13, color=self.p.text, expand=True),
+                        self._text_button(
+                            self._t("logged_month") if logged else self._t("log_month"),
+                            None if logged else self._log_recurring(item.id),
+                        ),
+                    ],
+                )
+            )
+        return ft.Column(spacing=6, controls=rows)
+
+    def _log_recurring(self, recurring_id: str):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            try:
+                result = await self._ledger.log_recurring(recurring_id)
+            except ExpenseError as exc:
+                self._toast(str(exc))
+                return
+            except RepositoryError:
+                self._toast(self._t("couldnt_save_unchanged"))
+                return
+            await self._show_home()
+            self.page.update()
+            self._toast(self._logged_message(result), undo=self._undo_add(result.expense))
+
+        return _on_click
+
+    def _split_row(self) -> ft.Control:
+        return ft.Row(
+            spacing=8,
+            controls=[
+                ft.Text(self._t("split_bill"), size=12, color=self.p.muted),
+                self._text_button("÷2", self._split_amount(2)),
+                self._text_button("÷3", self._split_amount(3)),
+                self._text_button("÷4", self._split_amount(4)),
+            ],
+        )
+
+    def _split_amount(self, parts: int):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            raw = self._amount_field.value if self._amount_field is not None else self._draft_amount
+            try:
+                cents = parse_amount_to_cents(raw or "")
+            except ExpenseError as exc:
+                self._set_error(str(exc))
+                self.page.update()
+                return
+            share = cents // parts
+            if share <= 0:
+                self._set_error(self._t("couldnt_save"))
+                self.page.update()
+                return
+            text = _amount_text(share)
+            self._draft_amount = text
+            if self._amount_field is not None:
+                self._amount_field.value = text
+            self.page.update()
+
+        return _on_click
+
     def _month_card(
         self,
         home: HomeSnapshot,
         expenses: list[Expense],
         categories: list[SpendingCategory],
         pace=None,
+        comparison: tuple[int, int] | None = None,
     ) -> ft.Control:
         progress = home.month_progress
         color = self.p.level_color[progress.level]
@@ -1846,6 +2012,8 @@ class BudgetAnimalApp:
                 style=ft.TextStyle(size=TYPE_DISPLAY, weight=ft.FontWeight.W_700, color=self.p.text, font_family=FONT_FAMILY),
             ),
         ]
+        if comparison is not None:
+            body.append(self._comparison_line(comparison[0], comparison[1]))
         fraction = bar_fraction(progress.spent_cents, progress.limit_cents)
         if fraction is None:
             body.append(ft.Text(detail, size=TYPE_CAPTION, color=self.p.muted))
@@ -1976,16 +2144,12 @@ class BudgetAnimalApp:
         color = self.p.paint(category.color) if category is not None else self.p.muted
         name = category.name if category is not None else self._t("round")
         emoji = category.emoji if category is not None else "•"
-        settings_end = night_end
-        if settings_end is None:
-            clock = format_clock(expense.created_at)
-            subtitle = clock
+        zone = datetime.now().astimezone().tzinfo or timezone.utc
+        created_day = expense.created_at.astimezone(zone).date()
+        if created_day == expense.night_date:
+            subtitle = format_clock(expense.created_at, tz=zone)
         else:
-            zone = datetime.now().astimezone().tzinfo or timezone.utc
-            if logged_on_this_night(expense, night_end=settings_end, tz=zone):
-                subtitle = format_clock(expense.created_at, tz=zone)
-            else:
-                subtitle = self._t("added_later")
+            subtitle = self._t("added_later")
         if expense.note:
             subtitle = f"{subtitle}, {expense.note}"
 
@@ -2391,27 +2555,108 @@ class BudgetAnimalApp:
         )
 
     def _filter_history(self, expenses: list[Expense]) -> list[Expense]:
-        query = self._history_query.strip().casefold()
-        kept: list[Expense] = []
-        for expense in expenses:
-            category = self._categories.get(expense.category_id)
-            kind = category.kind if category is not None else DAILY
-            name = category.name if category is not None else ""
-            if self._history_kind in {NIGHT, DAILY} and kind != self._history_kind:
+        return filter_history(
+            expenses,
+            self._categories,
+            query=self._history_query,
+            kind=self._history_kind,
+            category_id=self._history_category,
+            year=self._history_year,
+            month=self._history_month,
+        )
+
+    def _history_chip_controls(self, expenses: list[Expense]) -> list[ft.Control]:
+        chips: list[ft.Control] = [
+            self._choice_chip(
+                self._t("filter_all"),
+                selected=self._history_kind == "all",
+                on_click=self._set_history_kind("all"),
+            ),
+            self._choice_chip(
+                self._t("filter_night"),
+                selected=self._history_kind == NIGHT,
+                on_click=self._set_history_kind(NIGHT),
+            ),
+            self._choice_chip(
+                self._t("filter_daily"),
+                selected=self._history_kind == DAILY,
+                on_click=self._set_history_kind(DAILY),
+            ),
+            self._choice_chip(
+                self._t("filter_month_all"),
+                selected=self._history_year is None,
+                on_click=self._set_history_month(None, None),
+            ),
+        ]
+        for year, month in months_in_history(expenses):
+            chips.append(
+                self._choice_chip(
+                    month_label(year, month, self._lang),
+                    selected=self._history_year == year and self._history_month == month,
+                    on_click=self._set_history_month(year, month),
+                )
+            )
+        for category in self._categories.values():
+            if category.archived:
                 continue
-            if self._history_category and expense.category_id != self._history_category:
-                continue
-            haystack = f"{expense.note} {name}".casefold()
-            if query and query not in haystack:
-                continue
-            kept.append(expense)
-        return kept
+            chips.append(
+                self._choice_chip(
+                    f"{category.emoji} {category.name}",
+                    selected=self._history_category == category.id,
+                    on_click=self._set_history_category(category.id),
+                )
+            )
+        return chips
+
+    async def _fill_history_results(self) -> None:
+        if self._history_results is None or self._history_summary is None:
+            return
+        expenses = await self._ledger.expenses()
+        home = await self._ledger.home()
+        filtered = self._filter_history(expenses)
+        total = history_total_cents(filtered)
+        page, has_more = paginate_history(filtered, limit=self._history_limit)
+        self._history_summary.value = (
+            f"{rounds_label(len(filtered), self._lang)} · {self._t('history_total', amount=format_eur(total))}"
+        )
+        controls: list[ft.Control] = []
+        if not expenses:
+            controls.append(self._empty_history())
+        elif not filtered:
+            controls.append(ft.Text(self._t("no_matches"), size=14, color=self.p.muted))
+        else:
+            if has_more or self._history_limit > HISTORY_PAGE_SIZE:
+                controls.append(
+                    ft.Text(
+                        self._t("showing_of", shown=len(page), total=len(filtered)),
+                        size=12,
+                        color=self.p.muted,
+                    )
+                )
+            for night, items in group_by_night(page):
+                spent = sum(item.amount_cents for item in items)
+                controls.append(
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            self._kicker(night_heading(night, tonight=home.tonight, language=self._lang)),
+                            ft.Text(format_eur(spent), size=13, weight=ft.FontWeight.W_700, color=self.p.text),
+                        ],
+                    )
+                )
+                controls.extend(self._expense_row(item, editable=True) for item in items)
+            if has_more:
+                controls.append(self._text_button(self._t("load_more"), self._load_more_history))
+        self._history_results.controls = controls
+        if self._history_chips is not None:
+            self._history_chips.controls = self._history_chip_controls(expenses)
 
     def _on_history_search(self, event: ft.Event[ft.TextField]) -> None:
         self._history_query = event.control.value or ""
+        self._history_limit = HISTORY_PAGE_SIZE
 
         async def _refresh() -> None:
-            await self._show_history()
+            await self._fill_history_results()
             self.page.update()
 
         self.page.run_task(_refresh)
@@ -2421,7 +2666,8 @@ class BudgetAnimalApp:
             self._history_kind = kind
             if kind == "all":
                 self._history_category = ""
-            await self._show_history()
+            self._history_limit = HISTORY_PAGE_SIZE
+            await self._fill_history_results()
             self.page.update()
 
         return _on_click
@@ -2429,10 +2675,26 @@ class BudgetAnimalApp:
     def _set_history_category(self, category_id: str):
         async def _on_click(_event: ft.Event[ft.Container]) -> None:
             self._history_category = "" if self._history_category == category_id else category_id
-            await self._show_history()
+            self._history_limit = HISTORY_PAGE_SIZE
+            await self._fill_history_results()
             self.page.update()
 
         return _on_click
+
+    def _set_history_month(self, year: int | None, month: int | None):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            self._history_year = year
+            self._history_month = month
+            self._history_limit = HISTORY_PAGE_SIZE
+            await self._fill_history_results()
+            self.page.update()
+
+        return _on_click
+
+    async def _load_more_history(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._history_limit += HISTORY_PAGE_SIZE
+        await self._fill_history_results()
+        self.page.update()
 
     async def _goto_plans(self, _event: ft.Event[ft.Control] | None = None) -> None:
         await self._open_tab(1)
@@ -2449,7 +2711,10 @@ class BudgetAnimalApp:
     def _show_pin_lock(self) -> None:
         remaining = self._pin.locked_remaining()
         self._pin_field = self._field(self._t("pin_hint"), password=True, can_reveal_password=True)
-        message = self._t("pin_locked", seconds=remaining) if remaining else self._t("enter_pin")
+        if self._pin.damaged():
+            message = self._t("pin_damaged")
+        else:
+            message = self._t("pin_locked", seconds=remaining) if remaining else self._t("enter_pin")
         self.page.navigation_bar = None
         self.page.controls.clear()
         self.page.add(
@@ -2475,6 +2740,9 @@ class BudgetAnimalApp:
 
     async def _try_unlock(self, _event: ft.Event[ft.Control] | None = None) -> None:
         pin = self._pin_field.value or ""
+        if self._pin.damaged():
+            self._toast(self._t("pin_damaged"))
+            return
         remaining = self._pin.locked_remaining()
         if remaining:
             self._toast(self._t("pin_locked", seconds=remaining))
@@ -2567,7 +2835,7 @@ class BudgetAnimalApp:
         except Exception:
             self._toast(self._t("couldnt_export"))
             return
-        self._toast(f"{self._t('exported')} {json_path.name}, {csv_path.name}")
+        self._toast(self._t("exported_to", folder=str(json_path.parent)))
 
     async def _open_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
         self._screen = "wipe"
@@ -2590,9 +2858,214 @@ class BudgetAnimalApp:
             self._toast(str(exc))
             return
         self._wipe_draft = ""
+        prefs = load_ui_prefs(self.store_path)
+        self._lang = prefs["language"]
+        self._mode = prefs["theme"]
+        self.p = palette_for(self._mode)
+        self._apply_chrome()
         self._toast(self._t("erased"))
         await self._show_home()
         self.page.update()
+
+    async def _open_restore(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "restore"
+        self._restore_ready = False
+        self._restore_field = self._field(self._t("restore_path"), value=self._restore_draft)
+        assert self._body is not None
+        self._body.controls = [
+            self._screen_title(self._t("restore_backup")),
+            ft.Text(self._t("restore_help"), size=14, color=self.p.muted),
+            self._restore_field,
+            self._text_button(self._t("pick_backup"), self._pick_backup),
+            self._text_button(self._t("restore_now"), self._prepare_restore),
+            self._text_button(self._t("back"), self._back_settings),
+        ]
+        self.page.update()
+
+    async def _pick_backup(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        if self._file_picker is None:
+            return
+        try:
+            files = await self._file_picker.pick_files(
+                allow_multiple=False,
+                allowed_extensions=["json"],
+                with_data=True,
+            )
+        except Exception:
+            self._toast(self._t("restore_invalid"))
+            return
+        if not files:
+            return
+        picked = files[0]
+        if picked.path:
+            self._restore_draft = picked.path
+            if getattr(self, "_restore_field", None) is not None:
+                self._restore_field.value = picked.path
+        elif picked.bytes:
+            self._restore_bytes = picked.bytes
+            self._restore_draft = picked.name
+            if getattr(self, "_restore_field", None) is not None:
+                self._restore_field.value = picked.name
+        self.page.update()
+
+    async def _prepare_restore(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        raw_path = (self._restore_field.value if getattr(self, "_restore_field", None) is not None else "") or ""
+        self._restore_draft = raw_path
+        try:
+            path = Path(raw_path) if raw_path else None
+            if path is not None and path.exists():
+                from budget_animal.restore import parse_backup_file
+
+                parse_backup_file(path)
+            elif self._restore_bytes:
+                from budget_animal.restore import parse_backup_bytes
+
+                parse_backup_bytes(self._restore_bytes)
+            else:
+                raise RestoreError("missing")
+        except (RestoreError, OSError):
+            self._toast(self._t("restore_invalid"))
+            return
+        self._restore_ready = True
+        assert self._body is not None
+        self._body.controls = [
+            self._screen_title(self._t("restore_backup")),
+            ft.Text(self._t("restore_confirm"), size=14, color=self.p.text),
+            self._text_button(self._t("restore_now"), self._confirm_restore),
+            self._text_button(self._t("cancel"), self._open_restore),
+        ]
+        self.page.update()
+
+    async def _confirm_restore(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        if not self._restore_ready:
+            return
+        try:
+            path = Path(self._restore_draft) if self._restore_draft else None
+            if path is not None and path.exists():
+                await restore_personal_data(self._ledger, path)
+            elif self._restore_bytes:
+                await restore_personal_data(self._ledger, self._restore_bytes)
+            else:
+                raise RestoreError("missing")
+        except (RestoreError, RepositoryError, OSError):
+            self._toast(self._t("restore_invalid"))
+            return
+        self._restore_bytes = None
+        self._restore_ready = False
+        self._toast(self._t("restored"))
+        await self._show_settings()
+        self.page.update()
+
+    async def _open_recurring(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "recurring"
+        items = await self._ledger.list_recurring()
+        categories = [category for category in await self._remember_categories() if not category.archived]
+        if categories and self._recurring_category not in {category.id for category in categories}:
+            self._recurring_category = categories[0].id
+        self._recurring_name_field = self._field(self._t("name"), value=self._recurring_name)
+        self._recurring_amount_field = self._field(self._t("amount"), value=self._recurring_amount)
+        rows: list[ft.Control] = [
+            self._screen_title(self._t("recurring")),
+            ft.Text(self._t("recurring_help"), size=13, color=self.p.muted),
+        ]
+        if not items:
+            rows.append(ft.Text(self._t("no_recurring"), size=13, color=self.p.muted))
+        today = date.today()
+        key = month_key(today.year, today.month)
+        for item in items:
+            logged = item.last_logged_month == key
+            rows.append(
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text(f"{item.name}  {format_eur(item.amount_cents)}", expand=True, color=self.p.text),
+                        self._text_button(
+                            self._t("logged_month") if logged else self._t("log_month"),
+                            None if logged else self._log_recurring_from_settings(item.id),
+                        ),
+                        self._text_button(self._t("remove"), self._remove_recurring(item.id)),
+                    ],
+                )
+            )
+        rows.extend(
+            [
+                self._kicker(self._t("add_recurring")),
+                self._recurring_name_field,
+                self._recurring_amount_field,
+                ft.Row(
+                    wrap=True,
+                    spacing=8,
+                    run_spacing=8,
+                    controls=[
+                        self._choice_chip(
+                            f"{category.emoji} {category.name}",
+                            selected=self._recurring_category == category.id,
+                            on_click=self._set_recurring_category(category.id),
+                        )
+                        for category in categories
+                    ],
+                ),
+                self._text_button(self._t("save"), self._save_recurring),
+                self._text_button(self._t("back"), self._back_settings),
+            ]
+        )
+        assert self._body is not None
+        self._body.controls = rows
+        self.page.update()
+
+    def _set_recurring_category(self, category_id: str):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            self._recurring_name = self._recurring_name_field.value or ""
+            self._recurring_amount = self._recurring_amount_field.value or ""
+            self._recurring_category = category_id
+            await self._open_recurring()
+
+        return _on_click
+
+    async def _save_recurring(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        name = self._recurring_name_field.value or ""
+        raw = self._recurring_amount_field.value or ""
+        try:
+            await self._ledger.add_recurring(
+                name=name,
+                amount_cents=parse_amount_to_cents(raw),
+                category_id=self._recurring_category,
+            )
+        except ExpenseError as exc:
+            self._toast(str(exc))
+            return
+        except RepositoryError:
+            self._toast(self._t("couldnt_save"))
+            return
+        self._recurring_name = ""
+        self._recurring_amount = ""
+        self._toast(self._t("recurring_saved"))
+        await self._open_recurring()
+
+    def _remove_recurring(self, recurring_id: str):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            try:
+                await self._ledger.remove_recurring(recurring_id)
+            except RepositoryError:
+                self._toast(self._t("couldnt_remove"))
+                return
+            await self._open_recurring()
+
+        return _on_click
+
+    def _log_recurring_from_settings(self, recurring_id: str):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            try:
+                await self._ledger.log_recurring(recurring_id)
+            except ExpenseError as exc:
+                self._toast(str(exc))
+                return
+            except RepositoryError:
+                self._toast(self._t("couldnt_save_unchanged"))
+                return
+            await self._open_recurring()
+
+        return _on_click
 
     async def _show_privacy(self, _event: ft.Event[ft.Control] | None = None) -> None:
         self._screen = "privacy"

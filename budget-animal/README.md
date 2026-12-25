@@ -139,7 +139,10 @@ budget-animal/
     pin.py                     # optional PIN lock
     pacing.py                  # month pace and daily allowance
     export.py                  # JSON/CSV export
-    privacy.py                 # consent helpers and erasure
+    restore.py                 # validated JSON backup restore
+    history.py                 # history filters, totals, pagination
+    months.py                  # month browsing helpers
+    privacy.py                 # consent helpers, export, restore, and erasure
     i18n.py                    # English and Greek screens
     limits.py                  # 80% and over
     recap.py                   # last-night recap
@@ -165,7 +168,7 @@ Chip amounts are €5, €8, €10, €15, €20, plus any whole-euro amounts yo
 
 The bottom bar has Home, Plans, Categories, History, and Settings.
 
-Home is this month: the total of every category, the month limit (OK color, warning from 80%, over color when it is passed), a breakdown, and the tiles you tap to log a round. A date chip sits on the entry. Before noon, a night-out category defaults to last night. From noon, it defaults to tonight. A daily category defaults to today. One tap flips that pair. Other date picks a calendar day. Logging stays one or two taps.
+Home is the month you are looking at: Prev and Next move between months, the total of every category, a comparison with the month before, the month limit (OK color, warning from 80%, over color when it is passed), a breakdown, and category caps when a category has its own monthly limit. Recurring expenses such as rent can be logged with one tap. The tiles log a round. A date chip sits on the entry. Before noon, a night-out category defaults to last night. From noon, it defaults to tonight. A daily category defaults to today. One tap flips that pair. Other date picks a calendar day. Next to the amount field, ÷2, ÷3, and ÷4 split a bill. Logging stays one or two taps.
 
 Every expense counts toward the month. Only Night out expenses count toward a night, the night limit, the last-night recap, and the share card. A supermarket run never shows up there.
 
@@ -175,9 +178,9 @@ Plans: the night limit is night-out only. The month limit is everything. Tonight
 
 Categories: each one is Night out or Daily, chosen when you create or edit it. Deleting a category that already has rounds archives it. History still shows archived categories.
 
-History has live search, night/daily chips, and a five-second undo after a save or a delete.
+History has live search, night/daily chips, a month filter, a total for the current filter, Load more when the list is long, and a five-second undo after a save or a delete. Typing in search keeps the cursor in the search box.
 
-Settings: language, appearance (Light or Dark), limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export, typed delete-all, the privacy policy, terms, support, and the app version. The appearance choice is saved next to the language choice and survives restart.
+Settings: language, appearance (Light or Dark), limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export (the confirmation names the folder), JSON backup restore, recurring expenses, typed delete-all, the privacy policy, terms, support, and the app version. Restore refuses a damaged file and leaves the current log alone. CSV export uses UTF-8 with a BOM so Greek text opens in Windows Excel. The appearance choice is saved next to the language choice and survives restart. Delete-all also removes that preferences file.
 
 ## Counters
 

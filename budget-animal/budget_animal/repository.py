@@ -27,6 +27,7 @@ from budget_animal.models import (
     CounterEntry,
     CounterType,
     NightPlan,
+    RecurringExpense,
     Settings,
     SpendingCategory,
     counter_entry_from_mapping,
@@ -37,6 +38,7 @@ from budget_animal.models import (
     expense_from_mapping,
     night_date_for,
     night_plan_from_mapping,
+    recurring_from_mapping,
     settings_from_mapping,
 )
 from budget_animal.safe_log import safe_warning
@@ -49,6 +51,10 @@ class RepositoryError(Exception):
     """The store could not be read or written. Saved data is left unchanged."""
 
 
+class MissingEncryptionKeyError(RepositoryError):
+    """The store is encrypted and the key is not available. The file is left unchanged."""
+
+
 @dataclass(frozen=True, slots=True)
 class BudgetDocument:
     categories: list[SpendingCategory]
@@ -57,6 +63,7 @@ class BudgetDocument:
     night_plans: list[NightPlan]
     counter_types: list[CounterType] = field(default_factory=list)
     counter_entries: list[CounterEntry] = field(default_factory=list)
+    recurring: list[RecurringExpense] = field(default_factory=list)
 
 
 class BudgetRepository(Protocol):
@@ -106,6 +113,15 @@ class BudgetRepository(Protocol):
 
     async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
         """Replace every counter tally."""
+
+    async def list_recurring(self) -> list[RecurringExpense]:
+        """Saved monthly fixed expenses."""
+
+    async def replace_recurring(self, recurring: list[RecurringExpense]) -> None:
+        """Replace the recurring expense list."""
+
+    async def replace_document(self, document: BudgetDocument) -> None:
+        """Replace the whole budget. Used by a validated backup restore."""
 
     async def wipe(self) -> None:
         """Erase every record. Used by GDPR right-to-erasure."""
@@ -175,6 +191,15 @@ class InMemoryBudgetRepository:
 
     async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
         self._document = _replace(self._document, counter_entries=list(entries))
+
+    async def list_recurring(self) -> list[RecurringExpense]:
+        return list(self._document.recurring)
+
+    async def replace_recurring(self, recurring: list[RecurringExpense]) -> None:
+        self._document = _replace(self._document, recurring=list(recurring))
+
+    async def replace_document(self, document: BudgetDocument) -> None:
+        self._document = document
 
     async def wipe(self) -> None:
         self._document = empty_document()
@@ -263,6 +288,16 @@ class JsonFileBudgetRepository:
     async def replace_counter_entries(self, entries: list[CounterEntry]) -> None:
         await self._mutate(lambda document: _replace(document, counter_entries=list(entries)))
 
+    async def list_recurring(self) -> list[RecurringExpense]:
+        return list((await self._read()).recurring)
+
+    async def replace_recurring(self, recurring: list[RecurringExpense]) -> None:
+        await self._mutate(lambda document: _replace(document, recurring=list(recurring)))
+
+    async def replace_document(self, document: BudgetDocument) -> None:
+        async with self._lock:
+            await asyncio.to_thread(self._replace_document, document)
+
     async def wipe(self) -> None:
         async with self._lock:
             await asyncio.to_thread(self._wipe_files)
@@ -300,8 +335,15 @@ class JsonFileBudgetRepository:
         write_budget_file(self.path, updated, encrypt=self._encrypt)
         self._document = updated
 
+    def _replace_document(self, document: BudgetDocument) -> None:
+        self._encrypt = bool(document.settings.encryption_enabled)
+        write_budget_file(self.path, document, encrypt=self._encrypt)
+        self._document = document
+        self.recovery_notice = None
+
     def _wipe_files(self) -> None:
         from budget_animal.crypto import delete_key
+        from budget_animal.paths import ui_prefs_path
         from budget_animal.pin import PinStore
 
         for candidate in (
@@ -309,6 +351,7 @@ class JsonFileBudgetRepository:
             self.path.with_name(self.path.name + ".bak"),
             self.path.with_name(self.path.name + ".tmp"),
             self.path.with_name(self.path.name + ".corrupt"),
+            ui_prefs_path(self.path),
         ):
             try:
                 candidate.unlink(missing_ok=True)
@@ -369,14 +412,14 @@ def write_budget_file(path: Path, document: BudgetDocument, *, encrypt: bool | N
     text = json.dumps(payload, indent=2) + "\n"
     raw = text.encode("utf-8")
     use_encryption = document.settings.encryption_enabled if encrypt is None else encrypt
+    key = None
     if use_encryption:
         from budget_animal.crypto import encrypt_bytes, load_or_create_key
 
         key = load_or_create_key(path, create=True)
         if key is None:
-            safe_warning("Encryption is unavailable; saving the store without it.")
-        else:
-            raw = encrypt_bytes(raw, key)
+            raise RepositoryError("Encryption is on, but the key is unavailable. Nothing was saved.")
+        raw = encrypt_bytes(raw, key)
     try:
         ensure_private_dir(path.parent)
         if path.exists() and _looks_intact(path):
@@ -386,6 +429,8 @@ def write_budget_file(path: Path, document: BudgetDocument, *, encrypt: bool | N
         bak = backup_path(path)
         if bak.exists():
             restrict_file(bak)
+        if use_encryption and key is not None:
+            _protect_backup_after_encrypt(path, key)
     except OSError as exc:
         raise RepositoryError("Couldn't save the budget.") from exc
 
@@ -404,7 +449,14 @@ def document_payload(document: BudgetDocument) -> dict[str, object]:
         ],
         "counter_types": [item.to_dict() for item in document.counter_types],
         "counter_entries": [item.to_dict() for item in document.counter_entries],
+        "recurring": [item.to_dict() for item in document.recurring],
     }
+
+
+def parse_budget_payload(payload: dict) -> BudgetDocument:
+    """Parse a version 2–4 budget object. Raises when the payload is unusable."""
+
+    return _parse_v2(Path("backup.json"), payload)
 
 
 def _read_one(path: Path, *, tz: tzinfo, source: str) -> tuple[BudgetDocument, bool, str | None]:
@@ -416,6 +468,8 @@ def _read_one(path: Path, *, tz: tzinfo, source: str) -> tuple[BudgetDocument, b
         return empty_document(), False, None
     try:
         text = _decode_store_bytes(path, raw)
+    except MissingEncryptionKeyError:
+        raise
     except Exception:
         return empty_document(), False, f"Couldn't read the {source} file."
     if text.strip() == "":
@@ -452,7 +506,10 @@ def _decode_store_bytes(path: Path, raw: bytes) -> str:
     if is_encrypted_blob(raw):
         key = load_or_create_key(path, create=False)
         if key is None:
-            raise RepositoryError("Encryption key is missing.")
+            raise MissingEncryptionKeyError(
+                "The expense file is encrypted, but the encryption key is missing. "
+                "Restore the key or set BUDGET_ANIMAL_KEY. Nothing was changed."
+            )
         raw = decrypt_bytes(raw, key)
     return raw.decode("utf-8")
 
@@ -479,6 +536,22 @@ def _looks_intact(path: Path) -> bool:
     except Exception:
         return False
     return isinstance(payload, dict)
+
+
+def _protect_backup_after_encrypt(path: Path, key: bytes) -> None:
+    """Leave no plaintext ``.bak`` after encryption is turned on."""
+
+    from budget_animal.crypto import encrypt_bytes, is_encrypted_blob
+
+    bak = backup_path(path)
+    if not bak.exists():
+        return
+    raw = bak.read_bytes()
+    if not raw.strip() or is_encrypted_blob(raw):
+        restrict_file(bak)
+        return
+    atomic_write_bytes(bak, encrypt_bytes(raw, key))
+    restrict_file(bak)
 
 
 def _stash_corrupt(path: Path) -> None:
@@ -546,6 +619,7 @@ def _parse_v2(path: Path, payload: dict) -> BudgetDocument:
         plans = _parse_plans(payload.get("night_plans", []))
         counter_types = _parse_counter_types(payload.get("counter_types", []))
         counter_entries = _parse_counter_entries(payload.get("counter_entries", []))
+        recurring = _parse_recurring(payload.get("recurring", []))
     except ExpenseError as exc:
         raise RepositoryError(f"Couldn't read {path}: {exc}") from exc
     return BudgetDocument(
@@ -555,6 +629,7 @@ def _parse_v2(path: Path, payload: dict) -> BudgetDocument:
         night_plans=plans,
         counter_types=counter_types,
         counter_entries=counter_entries,
+        recurring=recurring,
     )
 
 
@@ -617,6 +692,22 @@ def _parse_counter_entries(raw: object) -> list[CounterEntry]:
     return [counter_entry_from_mapping(item) for item in raw]
 
 
+def _parse_recurring(raw: object) -> list[RecurringExpense]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ExpenseError("recurring expenses are missing.")
+    items: list[RecurringExpense] = []
+    seen: set[str] = set()
+    for item in raw:
+        recurring = recurring_from_mapping(item)
+        if recurring.id in seen:
+            raise ExpenseError(f"duplicate recurring id {recurring.id}.")
+        seen.add(recurring.id)
+        items.append(recurring)
+    return items
+
+
 def _parse_plans(raw: object) -> list[NightPlan]:
     if not isinstance(raw, list):
         raise ExpenseError("night plans are missing.")
@@ -654,6 +745,7 @@ def _replace(
     night_plans: list[NightPlan] | None = None,
     counter_types: list[CounterType] | None = None,
     counter_entries: list[CounterEntry] | None = None,
+    recurring: list[RecurringExpense] | None = None,
 ) -> BudgetDocument:
     return BudgetDocument(
         categories=document.categories if categories is None else categories,
@@ -662,6 +754,7 @@ def _replace(
         night_plans=document.night_plans if night_plans is None else night_plans,
         counter_types=document.counter_types if counter_types is None else counter_types,
         counter_entries=document.counter_entries if counter_entries is None else counter_entries,
+        recurring=document.recurring if recurring is None else recurring,
     )
 
 

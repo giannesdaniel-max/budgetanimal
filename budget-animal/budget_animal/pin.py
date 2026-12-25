@@ -20,6 +20,7 @@ from budget_animal.storage import atomic_write_bytes, restrict_file
 ITERATIONS = 600_000
 MAX_FAILURES_BEFORE_LOCK = 5
 BASE_LOCK_SECONDS = 30
+MAX_LOCK_SECONDS = 3600
 _PIN_RE_LEN = range(4, 7)
 
 
@@ -50,7 +51,12 @@ def pin_sidecar_path(store_path: Path) -> Path:
 
 
 def validate_pin(pin: str) -> str:
-    if not isinstance(pin, str) or not pin.isdigit() or len(pin) not in _PIN_RE_LEN:
+    if (
+        not isinstance(pin, str)
+        or not pin.isascii()
+        or not pin.isdigit()
+        or len(pin) not in _PIN_RE_LEN
+    ):
         raise PinError("Use a 4 to 6 digit PIN.")
     return pin
 
@@ -86,8 +92,8 @@ def lock_seconds_for(failed_attempts: int) -> int:
 
     if failed_attempts < MAX_FAILURES_BEFORE_LOCK:
         return 0
-    extra = failed_attempts - MAX_FAILURES_BEFORE_LOCK
-    return BASE_LOCK_SECONDS * (2**extra)
+    extra = min(failed_attempts - MAX_FAILURES_BEFORE_LOCK, 16)
+    return min(BASE_LOCK_SECONDS * (2**extra), MAX_LOCK_SECONDS)
 
 
 class PinStore:
@@ -96,6 +102,9 @@ class PinStore:
 
     def enabled(self) -> bool:
         return self.path.exists()
+
+    def damaged(self) -> bool:
+        return self.path.exists() and self.load() is None
 
     def load(self) -> PinRecord | None:
         if not self.path.exists():
@@ -107,12 +116,25 @@ class PinStore:
         if not isinstance(payload, dict):
             return None
         try:
+            salt_hex = str(payload["salt_hex"])
+            hash_hex = str(payload["hash_hex"])
+            if not salt_hex or not hash_hex:
+                return None
+            bytes.fromhex(salt_hex)
+            bytes.fromhex(hash_hex)
+            iterations = int(payload.get("iterations", ITERATIONS))
+            failed_attempts = int(payload.get("failed_attempts", 0))
+            if iterations <= 0 or failed_attempts < 0:
+                return None
+            lock_until = payload.get("lock_until")
+            if lock_until is not None and not isinstance(lock_until, str):
+                return None
             return PinRecord(
-                salt_hex=str(payload["salt_hex"]),
-                hash_hex=str(payload["hash_hex"]),
-                iterations=int(payload.get("iterations", ITERATIONS)),
-                failed_attempts=int(payload.get("failed_attempts", 0)),
-                lock_until=payload.get("lock_until"),
+                salt_hex=salt_hex,
+                hash_hex=hash_hex,
+                iterations=iterations,
+                failed_attempts=failed_attempts,
+                lock_until=lock_until,
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -123,8 +145,10 @@ class PinStore:
         restrict_file(self.path)
 
     def set_pin(self, pin: str, *, current: str | None = None) -> None:
-        existing = self.load()
-        if existing is not None:
+        if self.path.exists():
+            existing = self.load()
+            if existing is None:
+                raise PinError("The PIN file is damaged. Erase all data to set a new PIN.")
             if current is None or not self.unlock(current):
                 raise PinError("Current PIN is wrong.")
         self.save(hash_pin(pin))
@@ -141,6 +165,8 @@ class PinStore:
             pass
 
     def locked_remaining(self, *, now: datetime | None = None) -> int:
+        if self.damaged():
+            return MAX_LOCK_SECONDS
         record = self.load()
         if record is None or not record.lock_until:
             return 0
@@ -155,9 +181,11 @@ class PinStore:
         return max(remaining, 0)
 
     def unlock(self, pin: str, *, now: datetime | None = None) -> bool:
+        if not self.path.exists():
+            return True
         record = self.load()
         if record is None:
-            return True
+            return False
         moment = now or datetime.now(timezone.utc)
         if self.locked_remaining(now=moment) > 0:
             return False

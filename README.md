@@ -1,6 +1,6 @@
-﻿# Grok Build Night
+﻿# Budget Animal
 
-This repository holds the projects from a Grok Build Night session, plus anything closely related. Right now the working project is **Budget Animal**, a small spending log in `budget-animal/`.
+This repository holds Budget Animal, a small spending log in `budget-animal/`.
 
 Budget Animal is a local euro log for nights out and everyday spending. There is no account and no server. The screens are in English and Greek. Setup, tests, and where the data file lives are written up in [`budget-animal/README.md`](budget-animal/README.md).
 
@@ -10,6 +10,7 @@ Budget Animal is a local euro log for nights out and everyday spending. There is
 budget-animal/     the app, tests, and docs
 .github/           pytest + pip-audit workflow, and Dependabot for the requirements file
 .gitignore         keeps local stores, keys, PIN files, cards, and .env files out of git
+LICENSE            MIT
 ```
 
 ## Quick start
@@ -26,8 +27,8 @@ flet run
 
 On Windows PowerShell, use `py -3.12 -m venv .venv` and `.venv\Scripts\Activate.ps1` instead of the Unix activate line. The Budget Animal README has the full Windows steps, including the taskbar shortcut.
 
-## Notes for anyone reading this for a job or internship
+## Notes for anyone reading the code
 
-The interesting parts, if you want to look at code rather than the UI, are the local JSON store, the night-versus-daily split, and the privacy bits: optional PIN, optional encryption, export, and typed delete-all. Those live under `budget-animal/budget_animal/`. The privacy policy and the short GDPR processing record are in `budget-animal/docs/`.
+The local JSON store, the night-versus-daily split, and the privacy bits are the parts worth opening first: optional PIN, optional encryption, export, restore, and typed delete-all. Those live under `budget-animal/budget_animal/`. The privacy policy and the short GDPR processing record are in `budget-animal/docs/`.
 
 Local expense files, backups, cards, and secrets are gitignored. They should stay on the machine that ran the app.
