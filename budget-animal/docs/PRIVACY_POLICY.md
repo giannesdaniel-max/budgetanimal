@@ -18,7 +18,8 @@ Budget Animal keeps the spending log on the device that runs it. This note says 
 
 **Your rights.**
 - Access and portability (Arts. 15 and 20): Settings → Export my data writes JSON and CSV on this device.
-- Erasure (Art. 17): Settings → Delete all data, after typing `DELETE` or `ΔΙΑΓΡΑΦΗ`, removes the store, backup, PIN hash, and encryption key.
+- Erasure (Art. 17): Settings → Delete all data, after typing `DELETE` or `ΔΙΑΓΡΑΦΗ`, removes the store, backup, UI preferences, PIN hash, and encryption key.
+- Restore: Settings → Restore from backup reads a JSON export. A damaged file is refused and the current log is left unchanged.
 - Withdrawal of consent (Art. 7): Settings → Withdraw counters consent.
 
 **Security.** Optional PIN (PBKDF2-SHA256, 600,000 iterations), optional encryption at rest, restrictive file permissions on POSIX systems, and logs that omit amounts, notes, and PINs.
@@ -41,7 +42,8 @@ Budget Animal keeps the spending log on the device that runs it. This note says 
 
 **Δικαιώματα.**
 - Πρόσβαση και φορητότητα (άρθρα 15 και 20): Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή.
-- Διαγραφή (άρθρο 17): Ρυθμίσεις → Διαγραφή όλων, αφού γράψεις `DELETE` ή `ΔΙΑΓΡΑΦΗ`, σβήνει το αρχείο, το αντίγραφο, το hash του PIN και το κλειδί κρυπτογράφησης.
+- Διαγραφή (άρθρο 17): Ρυθμίσεις → Διαγραφή όλων, αφού γράψεις `DELETE` ή `ΔΙΑΓΡΑΦΗ`, σβήνει το αρχείο, το αντίγραφο, τις προτιμήσεις, το hash του PIN και το κλειδί κρυπτογράφησης.
+- Επαναφορά: Ρυθμίσεις → Επαναφορά από αντίγραφο διαβάζει εξαγωγή JSON. Κατεστραμμένο αρχείο απορρίπτεται και το τρέχον αρχείο μένει ως έχει.
 - Απόσυρση συγκατάθεσης (άρθρο 7): Ρυθμίσεις → Απόσυρση συγκατάθεσης μετρητών.
 
 **Ασφάλεια.** Προαιρετικό PIN (PBKDF2-SHA256, 600.000 επαναλήψεις), προαιρετική κρυπτογράφηση, περιοριστικά δικαιώματα αρχείων σε POSIX και αρχεία καταγραφής χωρίς ποσά, σημειώσεις ή PIN.

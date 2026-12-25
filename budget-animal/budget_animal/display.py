@@ -95,6 +95,13 @@ def month_label(year: int, month: int, language: str = "en") -> str:
     return f"{months[month - 1]} {year}"
 
 
+def story_date_label(night: date, language: str = "en") -> str:
+    """Share-card date. Greek uses Greek month abbreviations, not the OS locale."""
+
+    months = _MONTHS_EL if language == "el" else _MONTHS
+    return f"{night.day:02d} {months[night.month - 1]} {night.year}".upper()
+
+
 def logged_on_this_night(
     expense: Expense,
     *,

@@ -14,16 +14,19 @@ from budget_animal.models import (
     Expense,
     ExpenseError,
     NightPlan,
+    RecurringExpense,
     Settings,
     SpendingCategory,
     new_category,
     new_counter_type,
     new_expense,
+    new_recurring_expense,
     parse_limit_to_cents,
     utc_now_iso,
 )
+from budget_animal.months import month_end, month_key, previous_month
 from budget_animal.pacing import PaceSnapshot, category_share, month_pace
-from budget_animal.repository import BudgetRepository, document_payload
+from budget_animal.repository import BudgetDocument, BudgetRepository, document_payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,30 +174,68 @@ class Ledger:
     async def settings(self) -> Settings:
         return await self._repository.get_settings()
 
-    async def pace(self, *, now: datetime | None = None) -> PaceSnapshot:
+    async def pace(
+        self,
+        *,
+        now: datetime | None = None,
+        year: int | None = None,
+        month: int | None = None,
+    ) -> PaceSnapshot:
         moment = now or datetime.now(timezone.utc)
         local = moment.astimezone(self._tz)
+        view_year = local.year if year is None else year
+        view_month = local.month if month is None else month
         settings = await self._repository.get_settings()
         expenses = await self._repository.list_expenses()
-        spent = _sum_month(expenses, local.year, local.month)
-        return month_pace(today=local.date(), spent_cents=spent, limit_cents=settings.month_limit_cents)
+        spent = _sum_month(expenses, view_year, view_month)
+        today = local.date()
+        if (view_year, view_month) != (local.year, local.month):
+            today = month_end(view_year, view_month)
+        return month_pace(today=today, spent_cents=spent, limit_cents=settings.month_limit_cents)
 
-    async def category_breakdown(self, *, now: datetime | None = None) -> list[tuple[SpendingCategory, int, int]]:
+    async def category_breakdown(
+        self,
+        *,
+        now: datetime | None = None,
+        year: int | None = None,
+        month: int | None = None,
+    ) -> list[tuple[SpendingCategory, int, int]]:
         """Active categories with month cents and percent of the month."""
 
         moment = now or datetime.now(timezone.utc)
         local = moment.astimezone(self._tz)
+        view_year = local.year if year is None else year
+        view_month = local.month if month is None else month
         expenses = await self._repository.list_expenses()
         categories = [item for item in await self._repository.list_categories() if not item.archived]
         totals: dict[str, int] = {}
         for expense in expenses:
-            if expense.night_date.year == local.year and expense.night_date.month == local.month:
+            if expense.night_date.year == view_year and expense.night_date.month == view_month:
                 totals[expense.category_id] = totals.get(expense.category_id, 0) + expense.amount_cents
         month_total = sum(totals.values())
         return [
             (category, totals.get(category.id, 0), category_share(totals.get(category.id, 0), month_total))
             for category in categories
         ]
+
+    async def month_comparison(
+        self,
+        *,
+        now: datetime | None = None,
+        year: int | None = None,
+        month: int | None = None,
+    ) -> tuple[int, int]:
+        """Spent cents for the viewed month and the month before it."""
+
+        moment = now or datetime.now(timezone.utc)
+        local = moment.astimezone(self._tz)
+        view_year = local.year if year is None else year
+        view_month = local.month if month is None else month
+        expenses = await self._repository.list_expenses()
+        current = _sum_month(expenses, view_year, view_month)
+        prev_year, prev_month = previous_month(view_year, view_month)
+        previous = _sum_month(expenses, prev_year, prev_month)
+        return current, previous
 
     async def recent_amounts(self, *, limit: int = 3) -> list[int]:
         seen: list[int] = []
@@ -206,16 +247,24 @@ class Ledger:
                 break
         return seen
 
-    async def home(self, *, now: datetime | None = None) -> HomeSnapshot:
+    async def home(
+        self,
+        *,
+        now: datetime | None = None,
+        year: int | None = None,
+        month: int | None = None,
+    ) -> HomeSnapshot:
         moment = now or datetime.now(timezone.utc)
         settings = await self._repository.get_settings()
         local = moment.astimezone(self._tz)
         tonight = default_entry_date(NIGHT, moment, self._tz)
+        view_year = local.year if year is None else year
+        view_month = local.month if month is None else month
         expenses = await self._repository.list_expenses()
         categories = await self._repository.list_categories()
         night_limit, using_plan = await self._night_limit(tonight, settings)
         night_spent = _sum_night(expenses, tonight, categories)
-        month_spent = _sum_month(expenses, local.year, local.month)
+        month_spent = _sum_month(expenses, view_year, view_month)
         return HomeSnapshot(
             tonight=tonight,
             night=Progress(
@@ -223,8 +272,8 @@ class Ledger:
                 limit_cents=night_limit,
                 level=limit_level(night_spent, night_limit),
             ),
-            month_year=local.year,
-            month=local.month,
+            month_year=view_year,
+            month=view_month,
             month_progress=Progress(
                 spent_cents=month_spent,
                 limit_cents=settings.month_limit_cents,
@@ -569,29 +618,75 @@ class Ledger:
                 raise ExpenseError("You already have a category with that name.")
 
 
+    async def list_recurring(self) -> list[RecurringExpense]:
+        return await self._repository.list_recurring()
+
+    async def add_recurring(
+        self,
+        *,
+        name: str,
+        amount_cents: int,
+        category_id: str,
+        note: str = "",
+    ) -> RecurringExpense:
+        categories = await self._repository.list_categories()
+        self._require_category(categories, category_id, allow_archived=False)
+        items = await self._repository.list_recurring()
+        created = new_recurring_expense(
+            name=name,
+            amount_cents=amount_cents,
+            category_id=category_id,
+            note=note,
+        )
+        await self._repository.replace_recurring([*items, created])
+        return created
+
+    async def remove_recurring(self, recurring_id: str) -> None:
+        items = [item for item in await self._repository.list_recurring() if item.id != recurring_id]
+        await self._repository.replace_recurring(items)
+
+    async def log_recurring(self, recurring_id: str, *, now: datetime | None = None) -> LogResult:
+        items = await self._repository.list_recurring()
+        match = next((item for item in items if item.id == recurring_id), None)
+        if match is None:
+            raise ExpenseError("That recurring expense is gone.")
+        moment = now or datetime.now(timezone.utc)
+        local = moment.astimezone(self._tz)
+        key = month_key(local.year, local.month)
+        if match.last_logged_month == key:
+            raise ExpenseError("That recurring expense is already logged this month.")
+        note = match.note or match.name
+        result = await self.log(
+            category_id=match.category_id,
+            amount_cents=match.amount_cents,
+            note=note,
+            night_date=local.date(),
+            now=moment,
+        )
+        updated = [
+            replace(item, last_logged_month=key, updated_at=utc_now_iso()) if item.id == recurring_id else item
+            for item in items
+        ]
+        await self._repository.replace_recurring(updated)
+        return result
+
+    async def restore_document(self, document: BudgetDocument) -> None:
+        await self._repository.replace_document(document)
+
     async def export_payload(self) -> dict[str, object]:
-        document = BudgetDocumentView(
+        document = BudgetDocument(
             categories=await self._repository.list_categories(),
             expenses=await self._repository.list_expenses(),
             settings=await self._repository.get_settings(),
             night_plans=await self._repository.list_night_plans(),
             counter_types=await self._repository.list_counter_types(),
             counter_entries=await self._repository.list_counter_entries(),
+            recurring=await self._repository.list_recurring(),
         )
-        return document_payload(document)  # type: ignore[arg-type]
+        return document_payload(document)
 
     async def wipe_all(self) -> None:
         await self._repository.wipe()
-
-
-@dataclass(frozen=True, slots=True)
-class BudgetDocumentView:
-    categories: list[SpendingCategory]
-    expenses: list[Expense]
-    settings: Settings
-    night_plans: list[NightPlan]
-    counter_types: list[CounterType]
-    counter_entries: list[CounterEntry]
 
 
 def _sum_night(expenses: list[Expense], night: date, categories: list[SpendingCategory]) -> int:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from budget_animal.display import story_date_label
 from budget_animal.recap import NightRecap, card_lines
 from budget_animal.theme import DARK, LIGHT, display_category_color, palette_for, resolve_mode
 
@@ -48,7 +49,8 @@ def render_story_card(
 
     drawn = list(card_lines(recap, language=language))
     title = recap.title_el if language == "el" else recap.title_en
-    drawn.extend([title, recap.comment, recap.night.strftime("%d %b %Y").upper(), "BUDGET ANIMAL"])
+    date_label = story_date_label(recap.night, language)
+    drawn.extend([title, recap.comment, date_label, "BUDGET ANIMAL"])
     for item in recap.slices:
         drawn.append(item.name)
         drawn.append(f"{item.percent}%")
@@ -69,7 +71,7 @@ def render_story_card(
     y = 120
     draw.text((80, y), "BUDGET ANIMAL", font=font_small, fill=primary if mode == DARK else on_primary)
     y += 90
-    draw.text((80, y), recap.night.strftime("%d %b %Y").upper(), font=font_small, fill=muted)
+    draw.text((80, y), date_label, font=font_small, fill=muted)
     y += 80
     y = _wrap(draw, title, font_big, text, 80, y, 920)
     y += 30

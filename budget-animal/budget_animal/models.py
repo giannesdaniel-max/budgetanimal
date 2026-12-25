@@ -302,6 +302,90 @@ class NightPlan:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class RecurringExpense:
+    """A fixed monthly cost the person can log with one tap."""
+
+    id: str
+    name: str
+    amount_cents: int
+    category_id: str
+    note: str = ""
+    last_logged_month: str | None = None
+    updated_at: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "amount_cents": self.amount_cents,
+            "category_id": self.category_id,
+            "note": self.note,
+            "last_logged_month": self.last_logged_month,
+            "updated_at": self.updated_at or utc_now_iso(),
+        }
+
+
+def new_recurring_expense(
+    *,
+    name: str,
+    amount_cents: int,
+    category_id: str,
+    note: str = "",
+    recurring_id: str | None = None,
+    last_logged_month: str | None = None,
+    updated_at: str | None = None,
+) -> RecurringExpense:
+    cleaned = sanitize_text(name, max_length=MAX_CATEGORY_NAME, empty_error="Give the recurring expense a short name.")
+    if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
+        raise ExpenseError("Amount must be a whole number of cents.")
+    if amount_cents <= 0:
+        raise ExpenseError("Amount must be greater than zero.")
+    if amount_cents > MAX_AMOUNT_CENTS:
+        raise ExpenseError("Amount is too large.")
+    if not isinstance(category_id, str) or not category_id.strip():
+        raise ExpenseError("Pick a category.")
+    key = (recurring_id or str(uuid4())).strip()
+    if not key:
+        raise ExpenseError("Recurring expense id is missing.")
+    month = None
+    if last_logged_month:
+        text = str(last_logged_month).strip()
+        if len(text) != 7 or text[4] != "-":
+            raise ExpenseError("Logged month is invalid.")
+        try:
+            date.fromisoformat(f"{text}-01")
+        except ValueError as exc:
+            raise ExpenseError("Logged month is invalid.") from exc
+        month = text
+    return RecurringExpense(
+        id=key,
+        name=cleaned,
+        amount_cents=amount_cents,
+        category_id=category_id.strip(),
+        note=sanitize_optional_text(note, max_length=MAX_NOTE_LENGTH),
+        last_logged_month=month,
+        updated_at=updated_at or utc_now_iso(),
+    )
+
+
+def recurring_from_mapping(data: object) -> RecurringExpense:
+    if not isinstance(data, dict):
+        raise ExpenseError("Recurring expense is not an object.")
+    try:
+        return new_recurring_expense(
+            name=str(data.get("name", "")),
+            amount_cents=data["amount_cents"],
+            category_id=str(data.get("category_id", "")),
+            note=str(data.get("note", "")),
+            recurring_id=str(data.get("id", "")),
+            last_logged_month=str(data["last_logged_month"]) if data.get("last_logged_month") else None,
+            updated_at=str(data["updated_at"]) if data.get("updated_at") else None,
+        )
+    except (KeyError, TypeError) as exc:
+        raise ExpenseError("Recurring expense is incomplete.") from exc
+
+
 def night_plan_from_mapping(data: object) -> NightPlan:
     if not isinstance(data, dict):
         raise ExpenseError("Night plan is not an object.")
