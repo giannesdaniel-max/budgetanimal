@@ -84,7 +84,7 @@ Later updates, from the repository root:
 git pull
 ```
 
-Run the installer again after a pull if the shortcut should pick up a moved folder or a refreshed icon. The virtual environment has to exist first, because the shortcut starts `pythonw.exe` from `.venv`.
+The shortcut already points at `assets\budget_animal.ico`, so a pull that replaces that file is enough for the next launch. Restart Budget Animal so the window icon reloads. Run the installer again if the folder moved, or if Windows still shows a cached Taskbar icon. The virtual environment has to exist first, because the shortcut starts `pythonw.exe` from `.venv`.
 
 ## Tests
 
@@ -118,15 +118,20 @@ On POSIX systems the store directory is mode `0700` and the files are `0600`. Wi
 budget-animal/
   main.py                      # flet run
   assets/
-    icon.png                   # master icon
+    icon.png                   # 1024 store icon on the dark tile
+    logo.png                   # transparent in-app emblem
+    logo_spinner.png           # 128px emblem for the loading spinner
     budget_animal.ico          # Windows shortcut icon, converted from icon.png
+    icons/                     # PWA / web launcher icons and loading image
+    index.html                 # web splash with the spinning logo
     fonts/                     # Nunito
   scripts/
     install_shortcut.ps1       # Start Menu shortcut for the Windows taskbar
-    build_icons.py             # store icons from the master PNG
+    build_icons.py             # store, PWA, and in-app icons from the logo sources
     build_windows_icon.py      # .ico for the shortcut
   budget_animal/
     app.py                     # screens
+    spinner.py                 # spinning logo loading indicator
     windows_launch.py          # Windows taskbar identity for the shortcut
     theme.py                   # light and dark palettes
     prefs.py                   # language and theme choice

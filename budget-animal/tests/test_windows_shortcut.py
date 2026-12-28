@@ -55,6 +55,7 @@ def test_install_shortcut_script_is_ascii_and_matches_studytracker_flow():
     assert "budget_animal.ico" in text
     assert APP_USER_MODEL_ID in text
     assert "Pin to taskbar" in text
+    assert "ie4uinit.exe" in text
     assert "[switch]$Desktop" in text
     assert "System.AppUserModel.ID" in text
 

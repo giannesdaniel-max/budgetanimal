@@ -261,6 +261,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "missing_key": "The expense file is encrypted, but the key is missing. Nothing was changed.",
         "history_total": "Total {amount}",
         "showing_of": "Showing {shown} of {total}",
+        "loading": "Loading",
     },
     "el": {
         "tagline": "Γράψε την έξοδο πριν την ξεχάσεις.",
@@ -520,6 +521,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "missing_key": "Το αρχείο εξόδων είναι κρυπτογραφημένο, αλλά λείπει το κλειδί. Δεν άλλαξε τίποτα.",
         "history_total": "Σύνολο {amount}",
         "showing_of": "Εμφάνιση {shown} από {total}",
+        "loading": "Φόρτωση",
     },
 }
 

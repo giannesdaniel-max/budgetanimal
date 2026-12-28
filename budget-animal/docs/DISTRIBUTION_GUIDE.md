@@ -5,10 +5,11 @@ These commands run from `budget-animal/` after `pip install -r requirements.txt`
 ## Rebuild icons from a master logo
 
 ```bash
-python scripts/build_icons.py assets/icon.png --out assets
+python scripts/build_icons.py --solid path/to/tile.jpg --logo path/to/logo.png --out assets
+python scripts/build_windows_icon.py assets/icon.png --out assets/budget_animal.ico
 ```
 
-This writes the store icon, Play 512 icon, adaptive foreground, favicon, splash, and feature graphic.
+This writes the store icon, Play 512 icon, adaptive foreground, favicon, splash, feature graphic, in-app logo, spinner PNG, and PWA icons. The Windows script writes the multi-size `.ico` used by the Taskbar shortcut.
 
 ## Build commands
 

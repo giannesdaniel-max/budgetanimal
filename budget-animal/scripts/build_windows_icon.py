@@ -1,9 +1,11 @@
-"""Convert the existing Budget Animal PNG icon into a Windows .ico.
+"""Convert the Budget Animal tile into a multi-size Windows .ico.
 
-The artwork is unchanged: each .ico frame is a resize of assets/icon.png.
+Each frame is a resize of the solid icon so the Taskbar and window chrome
+stay crisp at 16–256 px.
 
 Usage:
     python scripts/build_windows_icon.py
+    python scripts/build_windows_icon.py assets/icon.png --out assets/budget_animal.ico
 """
 
 from __future__ import annotations

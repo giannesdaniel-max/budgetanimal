@@ -1,0 +1,9 @@
+/* Budget Animal spinning logo. One turn every 1.8s, linear, centered. */
+.ba-spinner {
+  animation: ba-spin 1.8s linear infinite;
+  transform-origin: center;
+}
+
+@keyframes ba-spin {
+  to { transform: rotate(360deg); }
+}

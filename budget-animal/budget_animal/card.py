@@ -68,8 +68,12 @@ def render_story_card(
     font_small = _font(32, bold=True)
 
     draw.rectangle((0, 0, WIDTH, 18), fill=primary)
+    logo_path = Path(__file__).resolve().parent.parent / "assets" / "logo.png"
+    if logo_path.is_file():
+        emblem = Image.open(logo_path).convert("RGBA").resize((72, 72), Image.Resampling.LANCZOS)
+        image.paste(emblem, (80, 40), emblem)
     y = 120
-    draw.text((80, y), "BUDGET ANIMAL", font=font_small, fill=primary if mode == DARK else on_primary)
+    draw.text((168, y), "BUDGET ANIMAL", font=font_small, fill=primary if mode == DARK else on_primary)
     y += 90
     draw.text((80, y), date_label, font=font_small, fill=muted)
     y += 80
