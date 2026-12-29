@@ -52,7 +52,7 @@ If the questionnaire separates “references” from “use” and “encouragem
 
 - References: **Yes**, because the consent copy names cigarettes
 - Use / depiction: **No**
-- Encouragement / glamor: **No**
+- Encouragement / glamour: **No**
 
 ## Controlled substances and gambling
 
