@@ -18,7 +18,7 @@ labels: []
 
 **Phone or computer, and approximate screen size**
 
-**Language and theme** (English or Greek, Light or Dark)
+**Language and theme** (English by default, or Greek; Light or Dark)
 
 **Screenshot** (optional). Please hide amounts if you do not want them in a public issue.
 

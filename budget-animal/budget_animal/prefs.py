@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import locale
+import os
 from pathlib import Path
 
 from budget_animal.paths import ui_prefs_path
@@ -11,6 +13,45 @@ from budget_animal.theme import LIGHT, resolve_mode
 
 DEFAULT_LANGUAGE = "en"
 DEFAULT_MODE = LIGHT
+SUPPORTED_LANGUAGES = ("en", "el")
+
+
+def language_from_tag(tag: object) -> str | None:
+    """Map a locale tag to a supported UI language. Unknown tags return None."""
+
+    cleaned = str(tag or "").strip().replace("_", "-")
+    if not cleaned or cleaned.upper() in {"C", "POSIX"}:
+        return None
+    primary = cleaned.split("-", 1)[0].split(".", 1)[0].lower()
+    if primary == "el":
+        return "el"
+    if primary:
+        return DEFAULT_LANGUAGE
+    return None
+
+
+def detect_device_language(*tags: object, use_os: bool = True) -> str:
+    """English unless a provided locale tag is Greek.
+
+    On the web build, pass ``use_os=False`` so the server locale is ignored.
+    """
+
+    for tag in tags:
+        language = language_from_tag(tag)
+        if language is not None:
+            return language
+    if not use_os:
+        return DEFAULT_LANGUAGE
+    env_tags = [os.environ.get(key, "") for key in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")]
+    for tag in env_tags:
+        language = language_from_tag(tag)
+        if language is not None:
+            return language
+    try:
+        system = locale.getlocale()[0] or ""
+    except Exception:
+        system = ""
+    return language_from_tag(system) or DEFAULT_LANGUAGE
 
 
 def load_ui_prefs(store_path: Path) -> dict[str, str]:

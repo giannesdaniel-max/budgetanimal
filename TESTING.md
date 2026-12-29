@@ -2,6 +2,8 @@
 
 Thanks for trying Budget Animal. It is a spending log for nights out and everyday costs. There is no account. Amounts stay on the device or browser you use.
 
+The app is in English by default. If the phone or browser is set to Greek, it opens in Greek. You can switch language on the first screen or later in Settings. Feedback in English is fine.
+
 This beta is for adults (18+). Optional drink or cigarette counts stay off unless you turn them on.
 
 ## How to open it
@@ -12,7 +14,7 @@ If you were given an Android APK instead, install that file and open Budget Anim
 
 ## What to try (about 10 minutes)
 
-1. First launch. Pick English or Greek. Set a monthly limit, or skip it. Set a night limit, or skip it.
+1. First launch. Confirm the language: English unless the device is Greek. You can switch to Greek if you want. Set a monthly limit, or skip it. Set a night limit, or skip it.
 2. Log a first expense. Drinks starts selected. Tap an amount such as €8. That should take one tap.
 3. On Home, log another night-out amount the same way. Then pick Food and log a daily expense.
 4. Open Plans, Categories, History, and Settings. Switch Light / Dark. Switch language and switch back if you want.

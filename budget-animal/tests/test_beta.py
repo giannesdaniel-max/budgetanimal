@@ -15,8 +15,26 @@ from budget_animal.onboarding import (
     clamp_onboarding_step,
 )
 from budget_animal.paths import usage_log_path
-from budget_animal.prefs import analytics_enabled, load_ui_prefs, save_ui_prefs
+from budget_animal.prefs import (
+    analytics_enabled,
+    detect_device_language,
+    language_from_tag,
+    load_ui_prefs,
+    save_ui_prefs,
+)
 from budget_animal.repository import JsonFileBudgetRepository
+
+
+def test_device_language_defaults_to_english_unless_greek():
+    assert language_from_tag("el-GR") == "el"
+    assert language_from_tag("el") == "el"
+    assert language_from_tag("en-US") == "en"
+    assert language_from_tag("fr-FR") == "en"
+    assert language_from_tag("C") is None
+    assert detect_device_language("de-DE") == "en"
+    assert detect_device_language("el-GR", "en-US") == "el"
+    assert detect_device_language(use_os=False) == "en"
+    assert detect_device_language("el", use_os=False) == "el"
 
 
 def test_english_and_greek_ui_keys_match():

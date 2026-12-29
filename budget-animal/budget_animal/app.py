@@ -80,8 +80,8 @@ from budget_animal.reminders import (
     notification_id,
     reminder_moment,
 )
-from budget_animal.paths import default_store_path
-from budget_animal.prefs import analytics_enabled, load_ui_prefs, save_ui_prefs
+from budget_animal.paths import default_store_path, ui_prefs_path
+from budget_animal.prefs import analytics_enabled, detect_device_language, load_ui_prefs, save_ui_prefs
 from budget_animal.spinner import SpinningLogo, logo_image
 from budget_animal.windows_launch import icon_path
 from budget_animal.repository import JsonFileBudgetRepository, MissingEncryptionKeyError, RepositoryError
@@ -120,7 +120,11 @@ class BudgetAnimalApp:
         self._pin = PinStore(self.store_path)
         self._unlocked = not self._pin.enabled()
         prefs = load_ui_prefs(self.store_path)
-        self._lang = prefs["language"]
+        self._browser_language = self._read_browser_language()
+        if ui_prefs_path(self.store_path).exists():
+            self._lang = prefs["language"]
+        else:
+            self._lang = self._browser_language
         self._mode = prefs["theme"]
         self.p = palette_for(self._mode)
         self.selected_id = "drinks"
@@ -226,8 +230,10 @@ class BudgetAnimalApp:
         prefs = load_ui_prefs(self.store_path)
         if ui_prefs_path(self.store_path).exists():
             self._lang = prefs["language"]
+        elif settings.comment_language == "el":
+            self._lang = "el"
         else:
-            self._lang = settings.comment_language if settings.comment_language in {"en", "el"} else "en"
+            self._lang = self._browser_language
         launch_theme = self._launch_theme()
         self._mode = launch_theme or prefs["theme"]
         self.p = palette_for(self._mode)
@@ -275,6 +281,10 @@ class BudgetAnimalApp:
         page.fonts = {
             FONT_FAMILY: "fonts/Nunito-Regular.ttf",
         }
+        page.locale_configuration = ft.LocaleConfiguration(
+            supported_locales=[ft.Locale("en"), ft.Locale("el")],
+            current_locale=ft.Locale(self._lang if self._lang in {"en", "el"} else "en"),
+        )
         page.padding = ft.Padding.all(0)
         page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
         page.window.width = 420
@@ -2830,6 +2840,19 @@ class BudgetAnimalApp:
             if needle in blob:
                 return index
         return None
+
+    def _read_browser_language(self) -> str:
+        tags: list[object] = []
+        launch = self._launch_blob()
+        if "lang=el" in launch or "locale=el" in launch:
+            tags.append("el")
+        elif "lang=en" in launch or "locale=en" in launch:
+            tags.append("en")
+        config = getattr(self.page, "locale_configuration", None)
+        current = getattr(config, "current_locale", None) if config is not None else None
+        if current is not None:
+            tags.append(getattr(current, "language_code", None))
+        return detect_device_language(*tags, use_os=not self._is_web())
 
     def _launch_theme(self) -> str | None:
         blob = self._launch_blob()
