@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from budget_animal.comments import comment_for
+from budget_animal.comments import comment_for, recap_outcome
 from budget_animal.kinds import NIGHT
 from budget_animal.models import Expense, SpendingCategory
 
@@ -29,6 +29,7 @@ class NightRecap:
     title_en: str
     title_el: str
     comment: str
+    outcome: str = "under"
 
 
 def night_slices(
@@ -71,9 +72,9 @@ def personality(slices: tuple[Slice, ...]) -> tuple[str, str]:
     top = max(slices, key=lambda item: item.cents)
     ids = {item.category_id for item in slices}
     if top.category_id == "taxi" and top.percent >= 40:
-        return "The ride home", "Η διαδρομή της επιστροφής"
+        return "The ride home", "Η επιστροφή"
     if top.category_id == "entry" and top.percent >= 35:
-        return "Door policy", "Πολιτική εισόδου"
+        return "Cover charge", "Η είσοδος"
     if top.category_id == "drinks" and top.percent >= 50:
         return "Night-out mix", "Μείγμα εξόδου"
     if "drinks" in ids and "taxi" in ids and "entry" in ids:
@@ -90,17 +91,27 @@ def build_recap(
     night: date,
     limit_cents: int | None,
     language: str,
+    month_spent_cents: int | None = None,
+    month_limit_cents: int | None = None,
 ) -> NightRecap:
     slices = night_slices(expenses, categories, night)
     title_en, title_el = personality(slices)
+    total_cents = sum(item.cents for item in slices)
+    outcome = recap_outcome(
+        total_cents=total_cents,
+        limit_cents=limit_cents,
+        month_spent_cents=month_spent_cents,
+        month_limit_cents=month_limit_cents,
+    )
     return NightRecap(
         night=night,
-        total_cents=sum(item.cents for item in slices),
+        total_cents=total_cents,
         limit_cents=limit_cents,
         slices=slices,
         title_en=title_en,
         title_el=title_el,
-        comment=comment_for(night.toordinal(), language),
+        comment=comment_for(night.toordinal(), language, outcome=outcome),
+        outcome=outcome,
     )
 
 

@@ -37,8 +37,8 @@ def rounds_label(count: int, language: str = "en") -> str:
     if count == 0:
         return "Nothing logged yet"
     if count == 1:
-        return "1 round"
-    return f"{count} rounds"
+        return "1 expense"
+    return f"{count} expenses"
 
 
 def format_clock(when: datetime, *, tz: tzinfo | None = None) -> str:

@@ -120,7 +120,7 @@ class Ledger:
     ) -> LogResult:
         existing = await self._find(expense_id)
         if existing is None:
-            raise ExpenseError("That round is no longer saved.")
+            raise ExpenseError("That expense is no longer saved.")
         categories = await self._repository.list_categories()
         self._require_category(
             categories,
