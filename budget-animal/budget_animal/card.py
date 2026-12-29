@@ -12,8 +12,21 @@ from budget_animal.display import story_date_label
 from budget_animal.recap import NightRecap, card_lines
 from budget_animal.theme import DARK, LIGHT, display_category_color, palette_for, resolve_mode
 
+# Symbols, ISO codes, and currency words. Decimal amounts stay blocked even
+# without a symbol, because 12.50 or 12,50 still looks like money.
+_CURRENCY_SYMBOLS = r"€$£¥₹₩₽₺₴₪₫₱₦฿¢₡₲₵₸₼₾﷼"
+_CURRENCY_CODES = (
+    "EUR|USD|GBP|JPY|CNY|CHF|AUD|CAD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|RON|"
+    "BGN|TRY|RUB|INR|KRW|BRL|MXN|ZAR|AED|SAR|HKD|SGD|THB|IDR|MYR|PHP|"
+    "ILS|UAH|RSD|HRK|ARS|CLP|COP|PEN|TWD|VND|EGP|NGN|KES|PKR|BDT"
+)
+_CURRENCY_WORDS = (
+    r"euros?|ευρώ|dollars?|pounds?|yen|yuan|rupees?|francs?|pesos?|"
+    r"rubles?|roubles?|liras?|reais|dirhams?|riyals?|shekels?|kroner|"
+    r"kronor|zlotys?|forints?|korunas?|ringgits?|bahts?"
+)
 _MONEY = re.compile(
-    r"(€|\$|£|\bEUR\b|\bUSD\b|\bGBP\b|\beuros?\b|\bευρώ\b|\d+[.,]\d{2})",
+    rf"([{_CURRENCY_SYMBOLS}]|\b(?:{_CURRENCY_CODES})\b|\b(?:{_CURRENCY_WORDS})\b|\d+[.,]\d{{2}})",
     re.IGNORECASE,
 )
 _GREEK = re.compile(r"[\u0370-\u03FF\u1F00-\u1FFF]")

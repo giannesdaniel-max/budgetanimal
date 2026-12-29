@@ -33,7 +33,48 @@ from budget_animal.models import SpendingCategory, new_expense
 from budget_animal.recap import build_recap
 from budget_animal.theme import DARK, LIGHT
 
-_MONEY_MARKERS = ("€", "$", "£", "EUR", "USD", "GBP", "ευρώ")
+_MONEY_MARKERS = (
+    "€",
+    "$",
+    "£",
+    "¥",
+    "EUR",
+    "USD",
+    "GBP",
+    "JPY",
+    "ευρώ",
+    "dollar",
+    "pound",
+)
+_BLOCKED_AMOUNTS = (
+    "€12",
+    "EUR 12",
+    "12 euros",
+    "Spent 40.00 tonight",
+    "$40",
+    "USD 15",
+    "20 dollars",
+    "£9",
+    "GBP 8",
+    "11 pounds",
+    "¥1000",
+    "JPY 500",
+    "₹250",
+    "INR 250",
+    "CHF 30",
+    "12,50",
+    "CAD 18",
+    "paid in pesos",
+)
+_ALLOWED_CARD_TEXT = (
+    "55%",
+    "15 JUN 2026",
+    "15 ΙΟΥΝ 2026",
+    "Beer  ×2",
+    "COUNTS",
+    "Night-out mix",
+    "The night stayed inside the budget.",
+)
 
 
 def _night_recap(*, language: str = "en", spent: int = 1800, limit: int | None = 4000, month_spent: int | None = None, month_limit: int | None = None, quiet: bool = False):
@@ -133,3 +174,18 @@ def test_layout_cycle_and_money_guard(tmp_path: Path):
         assert_share_safe(["€12"])
     with pytest.raises(ValueError, match="money"):
         assert_share_safe(["$40"])
+
+
+@pytest.mark.parametrize("line", _BLOCKED_AMOUNTS)
+def test_share_guard_blocks_common_currencies(line: str):
+    with pytest.raises(ValueError, match="money"):
+        assert_share_safe([line])
+
+
+@pytest.mark.parametrize("line", _ALLOWED_CARD_TEXT)
+def test_share_guard_allows_percents_dates_and_counts(line: str):
+    assert_share_safe([line])
+
+
+def test_comment_pools_stay_clear_of_every_currency():
+    assert_share_safe(list(EN_COMMENTS) + list(EL_COMMENTS))
