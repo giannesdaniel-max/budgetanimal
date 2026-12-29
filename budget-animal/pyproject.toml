@@ -23,6 +23,12 @@ icon_background = "#0D0D0D"
 color = "#0D0D0D"
 dark_color = "#0D0D0D"
 
+# Android and iOS only. Desktop and web builds ignore this table.
+# budgetanimal://app/log opens drink entry. budgetanimal://app/repeat logs the previous drink.
+[tool.flet.deep_linking]
+scheme = "budgetanimal"
+host = "app"
+
 [tool.flet.ios]
 export_method = "app-store"
 # team_id = "YOUR_TEAM_ID"
