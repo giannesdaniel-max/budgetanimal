@@ -62,7 +62,9 @@ from budget_animal.models import (
 from budget_animal.pin import PinError, PinStore
 from budget_animal.months import month_key, shift_month
 from budget_animal.privacy import erase_all_data, export_personal_data, restore_personal_data
+from budget_animal.repeat_drink import find_last_drink, is_drink_category, repeat_last_drink
 from budget_animal.restore import RestoreError
+from budget_animal.shortcuts import LOG, RECAP, REPEAT, launch_action
 from budget_animal.recap import build_recap
 from budget_animal.reminders import (
     NOTIFICATION_PAYLOAD,
@@ -179,9 +181,11 @@ class BudgetAnimalApp:
         self._busy_spinner: SpinningLogo | None = None
         self._busy_count = 0
         self._startup_spinner: SpinningLogo | None = None
+        self._launch_ready = False
 
     async def mount(self) -> None:
         self._apply_chrome()
+        self.page.on_route_change = self._on_route_change
         self._file_picker = ft.FilePicker()
         self.page.services.append(self._file_picker)
         self._show_startup_loader()
@@ -228,24 +232,31 @@ class BudgetAnimalApp:
         )
         expenses = await self._ledger.expenses()
         force_onboarding = "onboarding=1" in self._launch_blob()
-        if force_onboarding or should_show_onboarding(settings, expenses):
+        action = launch_action(self._launch_blob())
+        showing_onboarding = force_onboarding or should_show_onboarding(settings, expenses)
+        if showing_onboarding:
             self.page.navigation_bar = None
             self._nav = None
             await self._show_onboarding()
         else:
             if expenses and not settings.onboarding_completed:
                 await self._patch_settings(onboarding_completed=True)
-            if "screen=recap" in self._launch_blob():
+            if action == RECAP or "screen=recap" in self._launch_blob():
                 await self._show_recap()
             else:
                 start_tab = self._launch_tab()
                 if start_tab:
                     await self._open_tab(start_tab)
                 else:
+                    if action == LOG:
+                        await self._select_drink_category()
                     await self._show_home()
         self._clear_startup_loader()
         self.page.controls.clear()
         self.page.add(self._shell())
+        self._launch_ready = True
+        if not showing_onboarding and action == REPEAT and self._screen == "home":
+            await self._repeat_last_drink()
 
     def _apply_chrome(self) -> None:
         page = self.page
@@ -395,6 +406,8 @@ class BudgetAnimalApp:
     async def _show_home(self) -> None:
         self._tab = 0
         self._screen = "home"
+        if self._nav is not None:
+            self._nav.selected_index = 0
         view_year, view_month = self._viewed_month()
         home = await self._ledger.home(year=view_year, month=view_month)
         categories = await self._remember_categories()
@@ -463,6 +476,7 @@ class BudgetAnimalApp:
                 self._recurring_home(recurring),
                 self._add_expense_button(),
                 self._kicker(self._t("log_round")),
+                self._repeat_drink_control(find_last_drink(expenses, categories)),
                 ft.Row(
                     wrap=True,
                     spacing=8,
@@ -931,6 +945,109 @@ class BudgetAnimalApp:
         await self._show_home()
         self.page.update()
         self._toast(self._logged_message(result), undo=self._undo_add(saved))
+
+    def _repeat_drink_control(self, previous: Expense | None) -> ft.Control:
+        if previous is None:
+            label = self._t("repeat_last_drink")
+            fill = self.p.surface
+            border = self.p.line
+            text_color = self.p.muted
+        else:
+            label = self._t("repeat_last_drink_amount", amount=format_eur(previous.amount_cents))
+            fill = self.p.surface
+            border = self.p.primary
+            text_color = self.p.text
+        button = ft.Container(
+            height=52,
+            border_radius=ft.BorderRadius.all(RADIUS_MD),
+            bgcolor=fill,
+            border=ft.Border.all(1, border),
+            alignment=ft.Alignment.CENTER,
+            ink=True,
+            on_click=self._repeat_last_drink,
+            content=ft.Text(label, size=TYPE_BODY, weight=ft.FontWeight.W_700, color=text_color),
+        )
+        if previous is not None:
+            return button
+        return ft.Column(
+            spacing=4,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                button,
+                ft.Text(self._t("no_previous_drink"), size=TYPE_CAPTION, color=self.p.muted),
+            ],
+        )
+
+    async def _repeat_last_drink(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        previous = find_last_drink(await self._ledger.expenses(), await self._ledger.categories())
+        if previous is None:
+            self._toast(self._t("no_previous_drink"))
+            return
+        try:
+            night = await self._repeat_night(previous)
+            result = await repeat_last_drink(self._ledger, night_date=night)
+        except ExpenseError as exc:
+            self._set_error(str(exc))
+            self.page.update()
+            return
+        except RepositoryError:
+            self._set_error("")
+            self.page.update()
+            self._toast(self._t("couldnt_save_unchanged"))
+            return
+        if result is None:
+            self._toast(self._t("no_previous_drink"))
+            return
+        saved = result.expense
+        self.selected_id = saved.category_id
+        await self._schedule_after_night_log(saved)
+        await self._show_home()
+        self.page.update()
+        self._toast(self._logged_message(result), undo=self._undo_add(saved))
+
+    async def _repeat_night(self, previous: Expense) -> date | None:
+        category = self._categories.get(previous.category_id)
+        if category is None:
+            categories = await self._remember_categories()
+            category = next((item for item in categories if item.id == previous.category_id), None)
+        if (
+            category is not None
+            and self._screen == "home"
+            and self._entry_kind == category.kind
+            and self._entry_night is not None
+        ):
+            return await self._chosen_night()
+        return None
+
+    async def _select_drink_category(self) -> None:
+        categories = await self._ledger.active_categories()
+        drink = next((item for item in categories if is_drink_category(item)), None)
+        if drink is None:
+            return
+        if drink.kind != self._entry_kind:
+            self._entry_night = None
+        self.selected_id = drink.id
+
+    async def _on_route_change(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        if not self._launch_ready or not self._unlocked:
+            return
+        action = launch_action(self._launch_blob())
+        if action is None:
+            return
+        if self._screen == "onboarding":
+            return
+        if action == RECAP:
+            await self._show_recap()
+            self.page.update()
+            return
+        if action == LOG:
+            await self._select_drink_category()
+            await self._show_home()
+            self.page.update()
+            return
+        if action == REPEAT:
+            await self._show_home()
+            await self._repeat_last_drink()
 
     def _undo_add(self, expense: Expense):
         async def _undo() -> None:

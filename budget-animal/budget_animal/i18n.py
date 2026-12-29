@@ -262,6 +262,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "history_total": "Total {amount}",
         "showing_of": "Showing {shown} of {total}",
         "loading": "Loading",
+        "repeat_last_drink": "Repeat last drink",
+        "no_previous_drink": "Log a drink first.",
+        "repeat_last_drink_amount": "Repeat last drink · {amount}",
     },
     "el": {
         "tagline": "Γράψε την έξοδο πριν την ξεχάσεις.",
@@ -522,6 +525,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "history_total": "Σύνολο {amount}",
         "showing_of": "Εμφάνιση {shown} από {total}",
         "loading": "Φόρτωση",
+        "repeat_last_drink": "Επανάληψη τελευταίου ποτού",
+        "no_previous_drink": "Καταχώρισε πρώτα ένα ποτό.",
+        "repeat_last_drink_amount": "Επανάληψη τελευταίου ποτού · {amount}",
     },
 }
 

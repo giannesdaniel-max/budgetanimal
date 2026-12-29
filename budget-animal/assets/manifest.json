@@ -8,6 +8,20 @@
   "description": "Personal spending log. On-device, offline, EUR only.",
   "orientation": "natural",
   "prefer_related_applications": false,
+  "shortcuts": [
+    {
+      "name": "Log a drink",
+      "short_name": "Log",
+      "description": "Open drink entry",
+      "url": "./?action=log"
+    },
+    {
+      "name": "Repeat last drink",
+      "short_name": "Repeat",
+      "description": "Log the previous drink again",
+      "url": "./?action=repeat"
+    }
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",

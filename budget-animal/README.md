@@ -65,6 +65,8 @@ A QR code is printed in the terminal. On iPhone, scan it with the Camera app. On
 
 The phone preview still runs Python on the computer. The expense file stays on the computer.
 
+Home has Repeat last drink. Phone deep links, installed-web shortcuts, and what Flet cannot do yet are written up in [`docs/SHORTCUTS.md`](docs/SHORTCUTS.md).
+
 ## Pin to Windows Taskbar
 
 From the repository root (the folder that contains `budget-animal`), in Windows PowerShell:
