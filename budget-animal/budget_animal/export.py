@@ -74,6 +74,15 @@ def write_exports(directory: Path, payload: dict[str, object]) -> tuple[Path, Pa
     return json_path, csv_path
 
 
+def write_expenses_csv(directory: Path, payload: dict[str, object]) -> Path:
+    """Write every expense to a CSV the importer can read back."""
+
+    ensure_private_dir(directory)
+    csv_path = directory / "budget-animal-expenses.csv"
+    atomic_write_bytes(csv_path, export_csv_bytes(payload))
+    return csv_path
+
+
 def _category_index(raw: object) -> dict[str, dict[str, object]]:
     indexed: dict[str, dict[str, object]] = {}
     if not isinstance(raw, list):

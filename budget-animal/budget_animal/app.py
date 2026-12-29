@@ -61,6 +61,24 @@ from budget_animal.models import (
 )
 from budget_animal.pin import PinError, PinStore
 from budget_animal.months import month_key, shift_month
+from budget_animal.csv_rules import delete_rules
+from budget_animal.csv_screens import (
+    add_rule as csv_add_rule,
+    back_map as csv_back_map,
+    back_pick as csv_back_pick,
+    commit_import as csv_commit_import,
+    export_expenses_csv,
+    load_file as csv_load_file,
+    open_import as csv_open_import,
+    pick_csv as csv_pick_csv,
+    pick_row_category as csv_pick_row_category,
+    pick_rule_category as csv_pick_rule_category,
+    remove_rule as csv_remove_rule,
+    render_import as csv_render_import,
+    show_preview as csv_show_preview,
+    toggle_night as csv_toggle_night,
+    toggle_skip as csv_toggle_skip,
+)
 from budget_animal.privacy import erase_all_data, export_personal_data, restore_personal_data
 from budget_animal.restore import RestoreError
 from budget_animal.recap import build_recap
@@ -731,6 +749,8 @@ class BudgetAnimalApp:
                 else []
             ),
             self._text_button(self._t("export_data"), self._export_data),
+            self._text_button(self._t("export_csv"), self._export_csv),
+            self._text_button(self._t("import_csv"), self._open_csv_import),
             self._text_button(self._t("restore_backup"), self._open_restore),
             self._text_button(self._t("recurring"), self._open_recurring),
             self._text_button(self._t("delete_all"), self._open_wipe),
@@ -988,6 +1008,8 @@ class BudgetAnimalApp:
             await self._show_counters_off()
         elif self._screen == "restore":
             await self._open_restore()
+        elif self._screen == "csv-import":
+            await csv_render_import(self)
         elif self._screen == "recurring":
             await self._open_recurring()
         elif self._screen == "history" or self._tab == 3:
@@ -2933,6 +2955,48 @@ class BudgetAnimalApp:
         self._hide_busy()
         self._toast(self._t("exported_to", folder=str(json_path.parent)))
 
+    async def _export_csv(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await export_expenses_csv(self)
+
+    async def _open_csv_import(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_open_import(self)
+
+    async def _pick_csv(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_pick_csv(self)
+
+    async def _csv_load_file(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_load_file(self)
+
+    async def _csv_show_preview(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_show_preview(self)
+
+    async def _csv_commit(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_commit_import(self)
+
+    async def _csv_add_rule(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_add_rule(self)
+
+    def _csv_remove_rule(self, keyword: str):
+        return csv_remove_rule(self, keyword)
+
+    def _csv_toggle_night(self, index: int):
+        return csv_toggle_night(self, index)
+
+    def _csv_toggle_skip(self, index: int):
+        return csv_toggle_skip(self, index)
+
+    def _csv_pick_row_category(self, index: int):
+        return csv_pick_row_category(self, index)
+
+    async def _csv_pick_rule_category(self, event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_pick_rule_category(self)(event)
+
+    async def _csv_back_pick(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_back_pick(self)
+
+    async def _csv_back_map(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await csv_back_map(self)
+
     async def _open_wipe(self, _event: ft.Event[ft.Control] | None = None) -> None:
         self._screen = "wipe"
         self._wipe_field = self._field("DELETE / ΔΙΑΓΡΑΦΗ", value=self._wipe_draft)
@@ -2951,6 +3015,7 @@ class BudgetAnimalApp:
         self._show_busy()
         try:
             await erase_all_data(self._ledger, typed)
+            delete_rules(self.store_path)
         except ExpenseError as exc:
             self._hide_busy()
             self._toast(str(exc))
@@ -3316,6 +3381,7 @@ class BudgetAnimalApp:
         typed = self._wipe_field.value or ""
         try:
             await erase_all_data(self._ledger, typed)
+            delete_rules(self.store_path)
         except ExpenseError as exc:
             self._toast(str(exc))
             return

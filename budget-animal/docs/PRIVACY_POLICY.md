@@ -17,7 +17,8 @@ Budget Animal keeps the spending log on the device that runs it. This note says 
 **No telemetry.** The app does not include analytics, ads, crash reporters, or tracking pixels.
 
 **Your rights.**
-- Access and portability (Arts. 15 and 20): Settings → Export my data writes JSON and CSV on this device.
+- Access and portability (Arts. 15 and 20): Settings → Export my data writes JSON and CSV on this device. Settings → Export expenses CSV writes the spending rows only.
+- Import: Settings → Import CSV reads a file you pick on this device. Nothing is uploaded.
 - Erasure (Art. 17): Settings → Delete all data, after typing `DELETE` or `ΔΙΑΓΡΑΦΗ`, removes the store, backup, UI preferences, PIN hash, and encryption key.
 - Restore: Settings → Restore from backup reads a JSON export. A damaged file is refused and the current log is left unchanged.
 - Withdrawal of consent (Art. 7): Settings → Withdraw counters consent.
@@ -41,7 +42,8 @@ Budget Animal keeps the spending log on the device that runs it. This note says 
 **Χωρίς τηλεμετρία.** Δεν υπάρχουν analytics, διαφημίσεις, αναφορές σφαλμάτων ή ιχνηλάτες.
 
 **Δικαιώματα.**
-- Πρόσβαση και φορητότητα (άρθρα 15 και 20): Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή.
+- Πρόσβαση και φορητότητα (άρθρα 15 και 20): Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή. Ρυθμίσεις → Εξαγωγή εξόδων CSV γράφει μόνο τις γραμμές εξόδων.
+- Εισαγωγή: Ρυθμίσεις → Εισαγωγή CSV διαβάζει αρχείο που διαλέγεις σε αυτή τη συσκευή. Τίποτα δεν ανεβαίνει.
 - Διαγραφή (άρθρο 17): Ρυθμίσεις → Διαγραφή όλων, αφού γράψεις `DELETE` ή `ΔΙΑΓΡΑΦΗ`, σβήνει το αρχείο, το αντίγραφο, τις προτιμήσεις, το hash του PIN και το κλειδί κρυπτογράφησης.
 - Επαναφορά: Ρυθμίσεις → Επαναφορά από αντίγραφο διαβάζει εξαγωγή JSON. Κατεστραμμένο αρχείο απορρίπτεται και το τρέχον αρχείο μένει ως έχει.
 - Απόσυρση συγκατάθεσης (άρθρο 7): Ρυθμίσεις → Απόσυρση συγκατάθεσης μετρητών.

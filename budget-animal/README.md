@@ -94,6 +94,20 @@ From `budget-animal/`, with the virtual environment active:
 pytest
 ```
 
+On Windows PowerShell, from `budget-animal/` with the virtual environment active:
+
+```powershell
+pytest
+```
+
+To try CSV import on Windows:
+
+1. Run `flet run`.
+2. Open Settings → Export expenses CSV. The file lands in the `exports` folder next to the store, usually under your user profile in `.local\share\budget-animal\exports`.
+3. Make a small bank-style file, for example `statement.csv`, with columns `Date;Description;Amount` and a decimal comma such as `13/12/2026;Lidl Athens;12,50`.
+4. Open Settings → Import CSV, choose that file, check the guessed columns, preview, then import.
+5. Confirm the Lidl row is Daily / Food and does not appear in last-night recap. Mark a row as night only if you want it on the night total.
+
 ## Where the money is saved
 
 Expenses go to a JSON file on the computer that runs Python:
@@ -144,6 +158,10 @@ budget-animal/
     pin.py                     # optional PIN lock
     pacing.py                  # month pace and daily allowance
     export.py                  # JSON/CSV export
+    csv_import.py              # bank-statement CSV import
+    csv_rules.py               # keyword rules for imported descriptions
+    csv_screens.py             # import and CSV export screens
+    money.py                   # rounding, splits, and currency display
     restore.py                 # validated JSON backup restore
     history.py                 # history filters, totals, pagination
     months.py                  # month browsing helpers
@@ -185,7 +203,7 @@ Categories: each one is Night out or Daily, chosen when you create or edit it. D
 
 History has live search, night/daily chips, a month filter, a total for the current filter, Load more when the list is long, and a five-second undo after a save or a delete. Typing in search keeps the cursor in the search box.
 
-Settings: language, appearance (Light or Dark), limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export (the confirmation names the folder), JSON backup restore, recurring expenses, typed delete-all, the privacy policy, terms, support, and the app version. Restore refuses a damaged file and leaves the current log alone. CSV export uses UTF-8 with a BOM so Greek text opens in Windows Excel. The appearance choice is saved next to the language choice and survives restart. Delete-all also removes that preferences file.
+Settings: language, appearance (Light or Dark), limits, PIN lock, encryption at rest, notifications, counters consent with a UTC timestamp, JSON/CSV export (the confirmation names the folder), expenses CSV export, bank-statement CSV import, JSON backup restore, recurring expenses, typed delete-all, the privacy policy, terms, support, and the app version. Restore refuses a damaged file and leaves the current log alone. CSV export uses UTF-8 with a BOM so Greek text opens in Windows Excel. Import reads comma, semicolon, tab, or pipe files, including decimal commas, maps date / description / amount / optional category, previews rows, skips duplicates, and can assign a category from a description keyword. Imported daily rows never count as night spending unless you mark that row. The appearance choice is saved next to the language choice and survives restart. Delete-all also removes that preferences file and the import rules.
 
 ## Counters
 

@@ -18,6 +18,7 @@ dist/
 *.corrupt
 *.pin.json
 *.ui.json
+*.import-rules.json
 secrets.json
 credentials.json
 service-account*.json
