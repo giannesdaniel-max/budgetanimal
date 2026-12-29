@@ -67,23 +67,35 @@ html, body {
 
 h1 {
   font-weight: 800;
-  font-size: 78px;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
+  font-size: 76px;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  max-width: 920px;
 }
 
 .sub {
   margin-top: 28px;
   color: var(--muted);
   font-size: 36px;
-  line-height: 1.35;
+  line-height: 1.38;
   font-weight: 600;
-  word-spacing: 0.04em;
+  max-width: 900px;
+  overflow-wrap: break-word;
 }
 
-.format-story h1 { font-size: 86px; }
+.format-story h1 { font-size: 84px; }
 .format-story .content { padding-top: 80px; }
 .format-story .sub { font-size: 40px; }
+
+.lang-el h1 {
+  font-size: 78px;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.lang-el .sub { word-spacing: 0.04em; }
 
 .tip .num {
   width: 92px;
@@ -99,8 +111,8 @@ h1 {
   margin-bottom: 28px;
 }
 
-.recap h1 { font-size: 68px; }
-.format-story .recap h1 { font-size: 76px; }
+.recap h1 { font-size: 66px; }
+.format-story .recap h1 { font-size: 74px; }
 
 .slices { margin-top: 36px; display: flex; flex-direction: column; gap: 22px; }
 
@@ -166,3 +178,4 @@ h1 {
 }
 
 .hook h1 { max-width: 920px; }
+.cta h1 { max-width: 920px; }

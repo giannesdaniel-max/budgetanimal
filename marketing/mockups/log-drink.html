@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="el">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Καταχώριση ποτού</title>
+  <title>Log a drink</title>
   <link rel="stylesheet" href="phone.css">
 </head>
 <body class="light">
   <div class="stage" id="stage">
     <div class="reel-kicker">BUDGET ANIMAL</div>
-    <div class="reel-title">Ένα πάτημα και το ποτό γράφτηκε.</div>
+    <div class="reel-title">One tap and the drink is logged.</div>
     <div class="phone">
       <div class="screen">
         <div class="notch"></div>
@@ -19,27 +19,27 @@
             <strong>Budget Animal</strong>
           </div>
           <div class="month">
-            <div class="label">Δεκέμβριος</div>
-            <div class="total">184,00 €</div>
-            <div class="meta">Εντός ορίου · νύχτα 22,00 €</div>
+            <div class="label">December</div>
+            <div class="total">€184</div>
+            <div class="meta">On track · night €22</div>
           </div>
-          <div class="kicker">Καταχώριση</div>
+          <div class="kicker">Log an expense</div>
           <div class="tiles">
-            <div class="tile on"><span class="emoji">🍸</span>Ποτά</div>
-            <div class="tile"><span class="emoji">🎟️</span>Είσοδος</div>
-            <div class="tile"><span class="emoji">🚕</span>Ταξί</div>
-            <div class="tile"><span class="emoji">🍔</span>Φαγητό</div>
+            <div class="tile on"><span class="emoji">🍸</span>Drinks</div>
+            <div class="tile"><span class="emoji">🎟️</span>Entry</div>
+            <div class="tile"><span class="emoji">🚕</span>Taxi</div>
+            <div class="tile"><span class="emoji">🍔</span>Food</div>
           </div>
           <div class="chips">
-            <div class="chip">5,00 €</div>
-            <div class="chip" id="chip8">8,00 €</div>
-            <div class="chip">10,00 €</div>
-            <div class="chip">15,00 €</div>
+            <div class="chip">€5</div>
+            <div class="chip" id="chip8">€8</div>
+            <div class="chip">€10</div>
+            <div class="chip">€15</div>
           </div>
-          <div class="datechip">Απόψε</div>
-          <div class="kicker">Ανασκόπηση χθες</div>
-          <div class="toast" id="toast">8,00 € Ποτά καταχωρίστηκε</div>
-          <div class="nav"><span>Αρχική</span><span>Πλάνα</span><span>Κατηγορίες</span><span>Ιστορικό</span></div>
+          <div class="datechip">Tonight</div>
+          <div class="kicker">Last night recap</div>
+          <div class="toast" id="toast">€8 Drinks logged</div>
+          <div class="nav"><span>Home</span><span>Plans</span><span>Categories</span><span>History</span></div>
         </div>
       </div>
     </div>
@@ -65,8 +65,8 @@
       await wait(180);
       finger.classList.remove("press");
       toast.classList.add("show");
-      document.querySelector(".month .total").textContent = "192,00 €";
-      document.querySelector(".month .meta").textContent = "Εντός ορίου · νύχτα 30,00 €";
+      document.querySelector(".month .total").textContent = "€192";
+      document.querySelector(".month .meta").textContent = "On track · night €30";
       await wait(2200);
       finger.classList.remove("show");
     })();

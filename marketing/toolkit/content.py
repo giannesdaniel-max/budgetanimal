@@ -10,6 +10,7 @@ from toolkit.safety import assert_recap_safe
 TEMPLATES = ("hook", "tip", "night_recap", "cta")
 THEMES = ("light", "dark")
 FORMATS = ("carousel", "story")
+LANGUAGES = ("en", "el")
 
 
 def load_content(path: Path) -> dict:
@@ -47,6 +48,9 @@ def _clean_post(post: object, defaults: dict, index: int) -> dict:
     theme = str(post.get("theme") or defaults.get("theme") or "light").strip().lower()
     if theme not in THEMES:
         raise ValueError(f"{post_id}: theme must be light or dark.")
+    language = str(post.get("language") or defaults.get("language") or "en").strip().lower()
+    if language not in LANGUAGES:
+        raise ValueError(f"{post_id}: language must be en or el.")
     formats = post.get("formats") or defaults.get("formats") or list(FORMATS)
     if isinstance(formats, str):
         formats = [formats]
@@ -56,18 +60,19 @@ def _clean_post(post: object, defaults: dict, index: int) -> dict:
             raise ValueError(f"{post_id}: formats must be carousel and/or story.")
     cleaned_slides = []
     for slide_index, slide in enumerate(slides, start=1):
-        cleaned_slides.append(_clean_slide(slide, post_id, slide_index, theme))
+        cleaned_slides.append(_clean_slide(slide, post_id, slide_index, theme, language))
     return {
         "id": post_id,
         "title": str(post.get("title") or post_id),
         "caption": str(post.get("caption") or "").strip(),
         "theme": theme,
+        "language": language,
         "formats": formats,
         "slides": cleaned_slides,
     }
 
 
-def _clean_slide(slide: object, post_id: str, index: int, theme: str) -> dict:
+def _clean_slide(slide: object, post_id: str, index: int, theme: str, language: str) -> dict:
     if not isinstance(slide, dict):
         raise ValueError(f"{post_id} slide {index} must be a mapping.")
     template = str(slide.get("template") or "").strip()
@@ -81,6 +86,7 @@ def _clean_slide(slide: object, post_id: str, index: int, theme: str) -> dict:
     if slide_theme not in THEMES:
         raise ValueError(f"{post_id} slide {index}: theme must be light or dark.")
     cleaned["theme"] = slide_theme
+    cleaned["language"] = language
     if template == "night_recap":
         assert_recap_safe(cleaned, where=f"{post_id} slide {index}")
         slices = cleaned.get("slices") or []

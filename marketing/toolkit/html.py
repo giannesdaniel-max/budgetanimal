@@ -40,6 +40,23 @@ SIZES = {
     "story": (1080, 1920),
 }
 
+FALLBACKS = {
+    "en": {
+        "hook_kicker": "Night out",
+        "tip_kicker": "Note",
+        "counted": "COUNTED",
+        "cta_button": "see the profile",
+        "cta_note": "Stays on the phone. No account.",
+    },
+    "el": {
+        "hook_kicker": "Έξοδος",
+        "tip_kicker": "Σημείωση",
+        "counted": "ΜΕΤΡΗΘΗΚΑΝ",
+        "cta_button": "δες το προφίλ",
+        "cta_note": "Μένει στο κινητό. Χωρίς λογαριασμό.",
+    },
+}
+
 
 def palette_for(theme: str) -> dict[str, str]:
     return DARK if theme == "dark" else LIGHT
@@ -57,14 +74,15 @@ def render_slide_html(
     slide_count: int,
 ) -> str:
     theme = slide["theme"]
+    language = slide.get("language") or "en"
     palette = palette_for(theme)
     width, height = SIZES[fmt]
     css = (TEMPLATES / "slide.css").read_text(encoding="utf-8")
-    body = _slide_body(slide, theme, slide_no, slide_count)
+    body = _slide_body(slide, theme, language)
     vars_css = "\n".join(f"  --{key}: {value};" for key, value in palette.items())
     font_css = _font_faces()
     return f"""<!DOCTYPE html>
-<html lang="el">
+<html lang="{language}">
 <head>
   <meta charset="utf-8">
   <title>Budget Animal slide</title>
@@ -78,7 +96,7 @@ def render_slide_html(
 {css}
   </style>
 </head>
-<body class="theme-{theme} format-{fmt} template-{slide["template"]}">
+<body class="theme-{theme} format-{fmt} template-{slide["template"]} lang-{language}">
   <main class="slide">
     <div class="bar"></div>
     <header class="brand">
@@ -126,19 +144,23 @@ def _e(value: object) -> str:
     return html.escape(str(value or ""), quote=True)
 
 
-def _slide_body(slide: dict, theme: str, slide_no: int, slide_count: int) -> str:
+def _copy(language: str) -> dict[str, str]:
+    return FALLBACKS["el"] if language == "el" else FALLBACKS["en"]
+
+
+def _slide_body(slide: dict, theme: str, language: str) -> str:
     template = slide["template"]
     if template == "hook":
-        return _hook(slide)
+        return _hook(slide, language)
     if template == "tip":
-        return _tip(slide)
+        return _tip(slide, language)
     if template == "night_recap":
-        return _recap(slide, theme)
-    return _cta(slide)
+        return _recap(slide, theme, language)
+    return _cta(slide, language)
 
 
-def _hook(slide: dict) -> str:
-    kicker = _e(slide.get("kicker") or "Θεσσαλονίκη")
+def _hook(slide: dict, language: str) -> str:
+    kicker = _e(slide.get("kicker") or _copy(language)["hook_kicker"])
     headline = _e(slide.get("headline") or "")
     sub = _e(slide.get("sub") or slide.get("body") or "")
     return f"""
@@ -150,9 +172,9 @@ def _hook(slide: dict) -> str:
     """
 
 
-def _tip(slide: dict) -> str:
+def _tip(slide: dict, language: str) -> str:
     number = _e(slide.get("number") or "")
-    kicker = _e(slide.get("kicker") or "Σημείωση")
+    kicker = _e(slide.get("kicker") or _copy(language)["tip_kicker"])
     headline = _e(slide.get("headline") or "")
     body = _e(slide.get("body") or "")
     badge = f'<div class="num">{number}</div>' if number else ""
@@ -166,7 +188,7 @@ def _tip(slide: dict) -> str:
     """
 
 
-def _recap(slide: dict, theme: str) -> str:
+def _recap(slide: dict, theme: str, language: str) -> str:
     date = _e(slide.get("date") or "")
     title = _e(slide.get("title") or slide.get("headline") or "")
     comment = _e(slide.get("comment") or slide.get("body") or "")
@@ -190,7 +212,7 @@ def _recap(slide: dict, theme: str) -> str:
     counters_html = ""
     counters = slide.get("counters") or []
     if counters:
-        label = _e(slide.get("counted_label") or "ΜΕΤΡΗΘΗΚΑΝ")
+        label = _e(slide.get("counted_label") or _copy(language)["counted"])
         items = []
         for item in counters:
             if isinstance(item, dict):
@@ -209,12 +231,13 @@ def _recap(slide: dict, theme: str) -> str:
     """
 
 
-def _cta(slide: dict) -> str:
+def _cta(slide: dict, language: str) -> str:
+    copy = _copy(language)
     kicker = _e(slide.get("kicker") or "Budget Animal")
     headline = _e(slide.get("headline") or "")
     body = _e(slide.get("body") or slide.get("sub") or "")
-    button = _e(slide.get("button") or "δες το προφίλ")
-    note = _e(slide.get("note") or "Μένει στο κινητό. Χωρίς λογαριασμό.")
+    button = _e(slide.get("button") or copy["cta_button"])
+    note = _e(slide.get("note") or copy["cta_note"])
     return f"""
     <section class="content cta">
       <p class="kicker">{kicker}</p>

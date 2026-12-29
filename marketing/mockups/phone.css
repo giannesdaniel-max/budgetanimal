@@ -59,9 +59,10 @@ body.dark {
   top: 118px;
   left: 72px;
   right: 72px;
-  font-size: 52px;
+  font-size: 50px;
   font-weight: 800;
-  line-height: 1.12;
+  line-height: 1.14;
+  letter-spacing: -0.02em;
 }
 
 .phone {

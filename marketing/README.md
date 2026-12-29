@@ -2,13 +2,15 @@
 
 This folder makes Instagram pictures and short phone clips for Budget Animal. It sits next to the app. It does not change the app.
 
+English is the default. The sample posts are written for a global audience of young adults who go out. A Greek sample file is included if you want that set.
+
 You get:
 
 - carousel pictures, 1080×1350
 - story pictures, 1080×1920
 - three phone clips for Reels: logging a drink, the noon reminder, the share card
 
-Greek text uses the same Nunito files as the app.
+Text uses the same Nunito files as the app. Nunito covers English and Greek.
 
 ## Windows setup
 
@@ -41,12 +43,12 @@ With the virtual environment still active, still inside `marketing`:
 python generate.py
 ```
 
-That reads `posts/sample.yaml` and writes pictures under `output/`.
+That reads `posts/sample.yaml` (English) and writes pictures under `output/`.
 
 Each post gets its own folder, for example:
 
 ```
-marketing/output/01-kuriaki-ladadika/
+marketing/output/01-sunday-morning/
   caption.txt
   carousel-01.png
   carousel-02.png
@@ -56,7 +58,13 @@ marketing/output/01-kuriaki-ladadika/
 
 `caption.txt` is the Instagram caption. Copy it as-is, or edit it.
 
-Ready-made pictures from this sample file are also in `examples/`, so you can look before you render.
+Ready-made pictures from the English sample file are also in `examples/`, so you can look before you render.
+
+Greek posts live in `posts/sample-el.yaml`:
+
+```powershell
+python generate.py posts/sample-el.yaml
+```
 
 ## Make the Reel clips
 
@@ -66,7 +74,7 @@ Same window, same folder:
 python generate.py record
 ```
 
-Clips land in `marketing/output/reels/`.
+Clips land in `marketing/output/reels/`. The mockups are in English.
 
 If `ffmpeg` is on PATH, you get `.mp4` files. CapCut likes those. If ffmpeg is missing, you get `.webm`. CapCut can still import WebM on most Windows installs. To get MP4, install ffmpeg and run the record command again.
 
@@ -86,7 +94,7 @@ You can also open the HTML files in Chrome, set the window to a tall phone shape
 
 ## Your own posts
 
-Copy `posts/sample.yaml`. Change the Greek text. Keep the same slide fields.
+Copy `posts/sample.yaml`. Change the English text. Keep the same slide fields.
 
 ```powershell
 python generate.py posts/my-posts.yaml
@@ -98,10 +106,12 @@ Each slide needs a `template`:
 
 - `hook` — big first line
 - `tip` — numbered note
-- `night_recap` — looks like the share card. Percentages only. No euro amounts.
+- `night_recap` — looks like the share card. Percentages only. No money amounts.
 - `cta` — last slide, asks people to look at the profile
 
 `theme` is `light` (Peach & Pistachio) or `dark` (Grape Soda). You can set it on the post or on one slide.
+
+`language` is `en` by default. Set `language: el` in `defaults` if the file is Greek. That only changes fallback labels and the HTML language tag. The words on the slide still come from the file.
 
 The night recap slide will stop if it finds a money amount. That matches the app card.
 

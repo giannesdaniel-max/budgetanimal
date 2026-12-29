@@ -2,7 +2,8 @@
 """Render Instagram slides and record Reel mockups.
 
 Default: python generate.py
-  reads posts/sample.yaml and writes PNG files under output/
+  reads posts/sample.yaml (English) and writes PNG files under output/
+  Greek sample: python generate.py posts/sample-el.yaml
 
 Other runs:
   python generate.py posts/my-posts.yaml
