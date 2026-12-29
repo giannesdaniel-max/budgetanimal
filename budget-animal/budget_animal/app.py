@@ -241,12 +241,7 @@ class BudgetAnimalApp:
             await self._select_last_night()
         self._nav = self._build_nav()
         self.page.navigation_bar = self._nav
-        self._body = ft.Column(
-            spacing=16,
-            scroll=ft.ScrollMode.AUTO,
-            expand=True,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-        )
+        self._body = self._new_body()
         expenses = await self._ledger.expenses()
         force_onboarding = "onboarding=1" in self._launch_blob()
         if force_onboarding or should_show_onboarding(settings, expenses):
@@ -289,6 +284,23 @@ class BudgetAnimalApp:
         ico = icon_path()
         if ico.is_file():
             page.window.icon = str(ico.resolve())
+
+    def _new_body(self) -> ft.Column:
+        return ft.Column(
+            spacing=16,
+            scroll=ft.ScrollMode.AUTO,
+            auto_scroll=False,
+            expand=True,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
+
+    def _fresh_body(self) -> None:
+        """New scroll view so a screen change starts at the top and taps match."""
+
+        self._body = self._new_body()
+        if self.page.controls:
+            self.page.controls.clear()
+            self.page.add(self._shell())
 
     def _shell(self) -> ft.Control:
         assert self._body is not None
@@ -416,6 +428,7 @@ class BudgetAnimalApp:
     async def _show_home(self) -> None:
         self._tab = 0
         self._screen = "home"
+        self._fresh_body()
         view_year, view_month = self._viewed_month()
         home = await self._ledger.home(year=view_year, month=view_month)
         categories = await self._remember_categories()
@@ -529,6 +542,7 @@ class BudgetAnimalApp:
     async def _show_history(self) -> None:
         self._tab = 3
         self._screen = "history"
+        self._fresh_body()
         self._amount_field = None
         self._note_field = None
         await self._remember_categories()
@@ -559,6 +573,7 @@ class BudgetAnimalApp:
     async def _show_plans(self) -> None:
         self._tab = 1
         self._screen = "plans"
+        self._fresh_body()
         self._amount_field = None
         self._note_field = None
         home = await self._ledger.home()
@@ -617,6 +632,7 @@ class BudgetAnimalApp:
     async def _show_categories(self) -> None:
         self._tab = 2
         self._screen = "categories"
+        self._fresh_body()
         self._amount_field = None
         self._note_field = None
         categories = await self._remember_categories()
@@ -643,6 +659,7 @@ class BudgetAnimalApp:
     async def _show_settings(self) -> None:
         self._tab = 4
         self._screen = "settings"
+        self._fresh_body()
         self._amount_field = None
         self._note_field = None
         settings = await self._ledger.settings()
@@ -802,6 +819,7 @@ class BudgetAnimalApp:
 
     async def _show_editor(self, expense: Expense) -> None:
         self._screen = "edit"
+        self._fresh_body()
         self._editing = expense
         self._edit_night = expense.night_date
         self._edit_category_id = expense.category_id
@@ -844,6 +862,7 @@ class BudgetAnimalApp:
 
     async def _show_category_form(self, category: SpendingCategory | None) -> None:
         self._screen = "category"
+        self._fresh_body()
         if category is None:
             self._category_id_for_form = None
         else:
@@ -895,7 +914,6 @@ class BudgetAnimalApp:
             self._primary_button(self._t("save"), self._save_category_form),
             self._text_button(self._t("back"), self._back_from_category),
         ]
-        self.page.run_task(self._scroll_body_top)
 
     async def _on_nav(self, event: ft.Event[ft.NavigationBar]) -> None:
         index = event.control.selected_index
@@ -1637,6 +1655,7 @@ class BudgetAnimalApp:
 
     async def _show_recap(self) -> None:
         self._screen = "recap"
+        self._fresh_body()
         zone = datetime.now().astimezone().tzinfo or timezone.utc
         night = last_night_date(datetime.now(timezone.utc), zone)
         settings = await self._ledger.settings()
@@ -3390,12 +3409,9 @@ class BudgetAnimalApp:
         self._screen = "onboarding"
         self._onboarding_step = clamp_onboarding_step(self._onboarding_step)
         if self._body is None:
-            self._body = ft.Column(
-                spacing=16,
-                scroll=ft.ScrollMode.AUTO,
-                expand=True,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            )
+            self._body = self._new_body()
+        else:
+            self._fresh_body()
         if self._onboarding_step == ONBOARDING_LANGUAGE:
             self._body.controls = [
                 self._wordmark(),
