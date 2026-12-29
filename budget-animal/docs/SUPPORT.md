@@ -16,7 +16,7 @@ Budget Animal works offline. There is no login.
 - Encryption and the OS keyring are optional. If they are unavailable, the app keeps working with a local fallback.
 
 **Contact**
-Open an issue on the GitHub repository that ships this app. There is no separate support mailbox.
+Open Settings → Send feedback, or an issue on the GitHub repository that ships this app. There is no separate support mailbox.
 
 ## Ελληνικά
 
@@ -34,4 +34,4 @@ Open an issue on the GitHub repository that ships this app. There is no separate
 - Η κρυπτογράφηση και το keyring είναι προαιρετικά. Αν λείπουν, η εφαρμογή συνεχίζει με τοπική εναλλακτική.
 
 **Επικοινωνία**
-Άνοιξε issue στο αποθετήριο GitHub που διαθέτει την εφαρμογή. Δεν υπάρχει ξεχωριστό γραμματοκιβώτιο υποστήριξης.
+Άνοιξε Ρυθμίσεις → Στείλε σχόλιο, ή ένα issue στο αποθετήριο GitHub που διαθέτει την εφαρμογή. Δεν υπάρχει ξεχωριστό γραμματοκιβώτιο υποστήριξης.

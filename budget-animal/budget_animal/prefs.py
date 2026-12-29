@@ -1,4 +1,4 @@
-"""UI preferences that live beside the expense file: language and theme."""
+"""UI preferences that live beside the expense file: language, theme, analytics."""
 
 from __future__ import annotations
 
@@ -25,7 +25,8 @@ def load_ui_prefs(store_path: Path) -> dict[str, str]:
     if language not in {"en", "el"}:
         language = DEFAULT_LANGUAGE
     mode = resolve_mode(payload.get("theme", DEFAULT_MODE))
-    return {"language": language, "theme": mode}
+    analytics = "on" if str(payload.get("analytics", "off")).strip().lower() == "on" else "off"
+    return {"language": language, "theme": mode, "analytics": analytics}
 
 
 def save_ui_prefs(store_path: Path, **changes: str) -> dict[str, str]:
@@ -34,7 +35,13 @@ def save_ui_prefs(store_path: Path, **changes: str) -> dict[str, str]:
         current["language"] = changes["language"]
     if "theme" in changes:
         current["theme"] = resolve_mode(changes["theme"])
+    if "analytics" in changes:
+        current["analytics"] = "on" if str(changes["analytics"]).strip().lower() == "on" else "off"
     path = ui_prefs_path(store_path)
     blob = json.dumps(current, indent=2) + "\n"
     atomic_write_bytes(path, blob.encode("utf-8"))
     return current
+
+
+def analytics_enabled(store_path: Path) -> bool:
+    return load_ui_prefs(store_path)["analytics"] == "on"

@@ -8,6 +8,7 @@ Settings holds language, notifications, privacy, and the data file.
 
 from __future__ import annotations
 
+import base64
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -15,8 +16,11 @@ from pathlib import Path
 import flet as ft
 
 from budget_animal import __version__
+from budget_animal.analytics import clear_usage, record_event, usage_summary
 from budget_animal.card import CounterLine, render_story_card
 from budget_animal.crypto import encryption_status
+from budget_animal.docs_plain import plain_doc
+from budget_animal.feedback import FEEDBACK_URL
 from budget_animal.display import (
     format_clock,
     group_by_night,
@@ -44,6 +48,10 @@ from budget_animal.i18n import t
 from budget_animal.onboarding import (
     DEFAULT_MONTH_LIMIT_CENTS,
     DEFAULT_NIGHT_LIMIT_CENTS,
+    ONBOARDING_FIRST_EXPENSE,
+    ONBOARDING_LANGUAGE,
+    ONBOARDING_LIMITS,
+    clamp_onboarding_step,
     should_show_onboarding,
 )
 from budget_animal.ledger import HomeSnapshot, Ledger, LimitWarning, LogResult, Progress
@@ -71,7 +79,7 @@ from budget_animal.reminders import (
     reminder_moment,
 )
 from budget_animal.paths import default_store_path
-from budget_animal.prefs import load_ui_prefs, save_ui_prefs
+from budget_animal.prefs import analytics_enabled, load_ui_prefs, save_ui_prefs
 from budget_animal.spinner import SpinningLogo, logo_image
 from budget_animal.windows_launch import icon_path
 from budget_animal.repository import JsonFileBudgetRepository, MissingEncryptionKeyError, RepositoryError
@@ -171,9 +179,13 @@ class BudgetAnimalApp:
         self._error: ft.Text | None = None
         self._categories: dict[str, SpendingCategory] = {}
         self._recovery_notice: str | None = None
-        self._onboarding_step = 1
+        self._onboarding_step = ONBOARDING_LANGUAGE
         self._onboard_month = ""
         self._onboard_night = ""
+        self._analytics_on = analytics_enabled(self.store_path)
+        self._share_preview: Path | None = None
+        self._url_launcher: ft.UrlLauncher | None = None
+        self._clipboard: ft.Clipboard | None = None
         self._pin_recovery = False
         self._busy_overlay: ft.Control | None = None
         self._busy_spinner: SpinningLogo | None = None
@@ -183,7 +195,11 @@ class BudgetAnimalApp:
     async def mount(self) -> None:
         self._apply_chrome()
         self._file_picker = ft.FilePicker()
+        self._url_launcher = ft.UrlLauncher()
+        self._clipboard = ft.Clipboard()
         self.page.services.append(self._file_picker)
+        self.page.services.append(self._url_launcher)
+        self.page.services.append(self._clipboard)
         self._show_startup_loader()
         if self._pin.enabled() and not self._unlocked:
             self._clear_startup_loader()
@@ -214,6 +230,8 @@ class BudgetAnimalApp:
         self.p = palette_for(self._mode)
         self._apply_chrome()
         save_ui_prefs(self.store_path, language=self._lang, theme=self._mode)
+        self._analytics_on = analytics_enabled(self.store_path)
+        self._track("app_open")
 
         self._prepare_notifications()
         if self._launch_wants_last_night():
@@ -455,22 +473,19 @@ class BudgetAnimalApp:
         ]
         if self._recovery_notice:
             controls.append(self._notice_banner(self._recovery_notice))
-        controls.extend(
-            [
-                self._month_nav(view_year, view_month),
-                self._month_card(home, expenses, categories, pace, comparison),
-                self._category_caps(home, expenses, categories),
-                self._recurring_home(recurring),
-                self._add_expense_button(),
-                self._kicker(self._t("log_round")),
-                ft.Row(
-                    wrap=True,
-                    spacing=8,
-                    run_spacing=8,
-                    alignment=ft.MainAxisAlignment.CENTER,
-                    controls=tiles,
-                ),
-            ]
+        controls.append(self._month_nav(view_year, view_month))
+        controls.append(self._kicker(self._t("log_round")))
+        controls.append(
+            ft.Text(self._t("tap_amount"), size=13, color=self.p.muted)
+        )
+        controls.append(
+            ft.Row(
+                wrap=True,
+                spacing=8,
+                run_spacing=8,
+                alignment=ft.MainAxisAlignment.CENTER,
+                controls=tiles,
+            )
         )
         if not active:
             controls.append(ft.Text(self._t("need_category"), size=14, color=self.p.muted))
@@ -484,6 +499,7 @@ class BudgetAnimalApp:
                         alignment=ft.MainAxisAlignment.CENTER,
                         controls=[self._amount_chip(euros, accent) for euros in chip_euros],
                     ),
+                    self._kicker(self._t("custom_amount")),
                     ft.Row(
                         spacing=8,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -493,10 +509,17 @@ class BudgetAnimalApp:
                     self._note_field,
                     self._date_chip(selected.kind if selected is not None else NIGHT),
                     self._counter_row(settings),
-                    self._text_button(self._t("last_night_recap"), self._open_recap),
                     self._error,
                 ]
             )
+        controls.extend(
+            [
+                self._month_card(home, expenses, categories, pace, comparison),
+                self._category_caps(home, expenses, categories),
+                self._recurring_home(recurring),
+                self._text_button(self._t("last_night_recap"), self._open_recap),
+            ]
+        )
         assert self._body is not None
         self._body.controls = controls
 
@@ -623,6 +646,8 @@ class BudgetAnimalApp:
         pin_on = self._pin.enabled()
         enc = encryption_status(self.store_path)
         enc_label = self._t("encryption_on") if settings.encryption_enabled else self._t("encryption_off")
+        if enc and enc not in {"on", "off", enc_label.casefold()}:
+            enc_label = f"{enc_label}, {enc}"
         consent_line = (
             f"{self._t('consent_recorded')}: {settings.consent_timestamp}"
             if settings.consent_timestamp
@@ -686,7 +711,7 @@ class BudgetAnimalApp:
                 if pin_on
                 else []
             ),
-            ft.Text(f"{self._t('encryption')}: {enc_label} ({enc})", size=14, color=self.p.text),
+            ft.Text(self._t("encryption_status", state=enc_label), size=14, color=self.p.text),
             ft.Row(
                 spacing=8,
                 controls=[
@@ -738,6 +763,31 @@ class BudgetAnimalApp:
             self._text_button(self._t("privacy_policy"), self._show_privacy),
             self._text_button(self._t("terms"), self._show_terms),
             self._text_button(self._t("support"), self._show_support),
+            self._kicker(self._t("feedback")),
+            ft.Text(self._t("feedback_help"), size=13, color=self.p.muted),
+            self._text_button(self._t("feedback"), self._open_feedback),
+            self._kicker(self._t("analytics")),
+            ft.Text(self._t("analytics_help"), size=13, color=self.p.muted),
+            ft.Row(
+                spacing=8,
+                controls=[
+                    self._choice_chip(
+                        self._t("on"),
+                        selected=self._analytics_on,
+                        on_click=self._set_analytics(True),
+                    ),
+                    self._choice_chip(
+                        self._t("off"),
+                        selected=not self._analytics_on,
+                        on_click=self._set_analytics(False),
+                    ),
+                ],
+            ),
+            *(
+                [self._text_button(self._t("analytics_copy"), self._copy_usage)]
+                if self._analytics_on
+                else []
+            ),
             self._text_button(self._t("replay_onboarding"), self._replay_onboarding),
             self._kicker(self._t("app_version")),
             ft.Text(f"{self._t('version_label')} {__version__}", size=14, color=self.p.text),
@@ -883,7 +933,10 @@ class BudgetAnimalApp:
             if category is not None and category.kind != self._entry_kind:
                 self._entry_night = None
             self.selected_id = category_id
-            await self._show_home()
+            if self._screen == "onboarding":
+                await self._show_onboarding()
+            else:
+                await self._show_home()
             self.page.update()
 
         return _on_click
@@ -927,7 +980,13 @@ class BudgetAnimalApp:
         self._draft_note = ""
         self._draft_amount = ""
         saved = result.expense
+        self._track("expense_logged")
         await self._schedule_after_night_log(saved)
+        if self._screen == "onboarding":
+            await self._complete_onboarding(apply_defaults=False)
+            self.page.update()
+            self._toast(self._logged_message(result), undo=self._undo_add(saved))
+            return
         await self._show_home()
         self.page.update()
         self._toast(self._logged_message(result), undo=self._undo_add(saved))
@@ -967,6 +1026,12 @@ class BudgetAnimalApp:
             self.page.update()
 
         self._toast(self._t("removed_amount", amount=format_eur(removed.amount_cents), name=name), undo=_undo)
+
+    async def _refresh_entry_ui(self) -> None:
+        if self._screen == "onboarding":
+            await self._show_onboarding()
+        else:
+            await self._show_home()
 
     async def _refresh_current(self) -> None:
         if self._screen == "edit" and self._editing is not None:
@@ -1051,7 +1116,7 @@ class BudgetAnimalApp:
     async def _toggle_night(self, _event: ft.Event[ft.TextButton]) -> None:
         self._capture_draft()
         self._night_open = not self._night_open
-        await self._show_home()
+        await self._refresh_entry_ui()
         self.page.update()
 
     async def _apply_night_text(self, _event: ft.Event[ft.Control]) -> None:
@@ -1067,7 +1132,7 @@ class BudgetAnimalApp:
         self._capture_draft()
         self._entry_night = chosen
         self._night_open = False
-        await self._show_home()
+        await self._refresh_entry_ui()
         self.page.update()
 
     def _set_language(self, language: str):
@@ -1075,6 +1140,10 @@ class BudgetAnimalApp:
             await self._patch_settings(comment_language=language)
             self._lang = language
             save_ui_prefs(self.store_path, language=language, theme=self._mode)
+            if self._screen == "onboarding":
+                await self._show_onboarding()
+                self.page.update()
+                return
             if self._nav is not None:
                 self.page.navigation_bar = self._build_nav()
                 self._nav = self.page.navigation_bar
@@ -1456,7 +1525,9 @@ class BudgetAnimalApp:
         note = self._t("night_out") if kind == NIGHT else self._t("daily_only")
         controls: list[ft.Control] = [
             ft.Row(
+                wrap=True,
                 spacing=8,
+                run_spacing=8,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Container(
@@ -1479,12 +1550,8 @@ class BudgetAnimalApp:
                 value=self._night_draft or chosen.isoformat(),
                 on_submit=self._apply_night_text,
             )
-            controls.append(
-                ft.Row(
-                    spacing=8,
-                    controls=[self._night_field, self._text_button(self._t("use_date"), self._apply_night_text)],
-                )
-            )
+            controls.append(self._night_field)
+            controls.append(self._primary_button(self._t("use_date"), self._apply_night_text))
         return ft.Column(spacing=6, controls=controls)
 
     def _counter_row(self, settings) -> ft.Control:
@@ -1521,7 +1588,7 @@ class BudgetAnimalApp:
         chosen = self._entry_night or self._today
         self._entry_night = alternate_date(kind, chosen, self._today)
         self._entry_kind = kind
-        await self._show_home()
+        await self._refresh_entry_ui()
         self.page.update()
 
     def _set_form_kind(self, kind: str):
@@ -1556,6 +1623,7 @@ class BudgetAnimalApp:
 
     async def _open_recap(self, _event: ft.Event[ft.Control] | None = None) -> None:
         self._capture_draft()
+        self._track("recap_opened")
         await self._show_recap()
         self.page.update()
 
@@ -1578,6 +1646,7 @@ class BudgetAnimalApp:
         rows: list[ft.Control] = []
         if not recap.slices:
             rows.append(ft.Text(self._t("no_night_spending"), size=14, color=self.p.muted))
+            rows.append(ft.Text(self._t("recap_empty_cta"), size=13, color=self.p.muted))
         for item in recap.slices:
             rows.append(
                 ft.Row(
@@ -1616,12 +1685,18 @@ class BudgetAnimalApp:
             *counter_lines,
             self._kicker(self._t("share_card")),
             ft.Text(self._t("share_help"), size=12, color=self.p.muted),
-            self._choice_chip(
-                self._t("include_counters"),
-                selected=self._share_counters,
-                on_click=self._toggle_share_counters,
+            ft.Row(
+                wrap=True,
+                controls=[
+                    self._choice_chip(
+                        self._t("include_counters"),
+                        selected=self._share_counters,
+                        on_click=self._toggle_share_counters,
+                    )
+                ],
             ),
-            self._text_button(self._t("share_card"), self._share_card),
+            self._primary_button(self._t("share_card"), self._share_card),
+            *([preview] if (preview := self._share_preview_image()) is not None else []),
             self._text_button(self._t("back"), self._back_home),
         ]
 
@@ -1634,6 +1709,7 @@ class BudgetAnimalApp:
         recap = getattr(self, "_recap", None)
         if recap is None:
             return
+        self._track("share_card")
         settings = await self._ledger.settings()
         counters: tuple[CounterLine, ...] = ()
         if self._share_counters and settings.counters_enabled:
@@ -1658,8 +1734,13 @@ class BudgetAnimalApp:
             return
         self._hide_busy()
         shared = await self._try_share(path)
+        self._share_preview = path
+        await self._show_recap()
+        self.page.update()
         if shared:
             self._toast(self._t("share_opened"))
+        elif self._is_web():
+            self._toast(self._t("share_saved_web"))
         else:
             self._toast(self._t("share_saved", path=path))
 
@@ -2218,6 +2299,7 @@ class BudgetAnimalApp:
             alignment=ft.Alignment.CENTER,
             ink=True,
             on_click=self._bind_amount(euros),
+            tooltip=format_eur(euros * 100),
             content=ft.Text(
                 format_eur(euros * 100),
                 size=16,
@@ -2439,6 +2521,8 @@ class BudgetAnimalApp:
                     ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=self.p.primary),
                     ft.Text(self._t("nothing_logged"), size=18, weight=ft.FontWeight.W_700, color=self.p.text),
                     ft.Text(self._t("night_young"), size=13, color=self.p.muted),
+                    ft.Text(self._t("history_empty_cta"), size=13, color=self.p.muted),
+                    self._text_button(self._t("home"), self._back_home),
                 ],
             ),
         )
@@ -2470,6 +2554,12 @@ class BudgetAnimalApp:
         )
 
     def _store_caption(self) -> ft.Text:
+        if self._is_web():
+            return ft.Text(
+                self._t("store_caption_web"),
+                size=TYPE_CAPTION,
+                color=self.p.muted,
+            )
         path = self.store_path
         try:
             display = "~/" + path.relative_to(Path.home()).as_posix()
@@ -2498,6 +2588,60 @@ class BudgetAnimalApp:
             content=ft.Text(label, size=TYPE_SMALL, weight=ft.FontWeight.W_600, color=self.p.link),
             on_click=on_click,
         )
+
+    def _primary_button(self, label: str, on_click) -> ft.Control:
+        return ft.Container(
+            height=48,
+            border_radius=ft.BorderRadius.all(16),
+            bgcolor=self.p.primary,
+            alignment=ft.Alignment.CENTER,
+            ink=True,
+            on_click=on_click,
+            content=ft.Text(label, size=16, weight=ft.FontWeight.W_700, color=self.p.on_primary),
+        )
+
+    def _share_preview_image(self) -> ft.Control | None:
+        path = self._share_preview
+        if path is None or not path.is_file():
+            return None
+        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+        return ft.Image(src=f"data:image/png;base64,{encoded}", fit=ft.BoxFit.CONTAIN, width=280)
+
+    def _track(self, name: str) -> None:
+        record_event(self.store_path, name, enabled=self._analytics_on)
+
+    def _set_analytics(self, enabled: bool):
+        async def _on_click(_event: ft.Event[ft.Container]) -> None:
+            save_ui_prefs(self.store_path, analytics="on" if enabled else "off")
+            self._analytics_on = enabled
+            if not enabled:
+                clear_usage(self.store_path)
+            await self._show_settings()
+            self.page.update()
+
+        return _on_click
+
+    async def _copy_usage(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        summary = usage_summary(self.store_path)
+        if not summary:
+            self._toast(self._t("analytics_empty"))
+            return
+        if self._clipboard is not None:
+            try:
+                await self._clipboard.set(summary)
+            except Exception:
+                pass
+        self._toast(self._t("analytics_copied"))
+
+    async def _open_feedback(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._track("feedback_opened")
+        if self._url_launcher is not None:
+            try:
+                await self._url_launcher.launch_url(FEEDBACK_URL)
+                return
+            except Exception:
+                pass
+        self._toast(FEEDBACK_URL)
 
     def _field(self, hint: str, **extra: object) -> ft.TextField:
         radius = ft.BorderRadius.all(16)
@@ -3174,7 +3318,7 @@ class BudgetAnimalApp:
 
     async def _show_privacy(self, _event: ft.Event[ft.Control] | None = None) -> None:
         self._screen = "privacy"
-        policy = _privacy_text(self._lang)
+        policy = plain_doc(_privacy_text(self._lang))
         assert self._body is not None
         self._body.controls = [
             self._screen_title(self._t("privacy_policy")),
@@ -3201,6 +3345,7 @@ class BudgetAnimalApp:
 
     async def _show_onboarding(self) -> None:
         self._screen = "onboarding"
+        self._onboarding_step = clamp_onboarding_step(self._onboarding_step)
         if self._body is None:
             self._body = ft.Column(
                 spacing=16,
@@ -3208,58 +3353,133 @@ class BudgetAnimalApp:
                 expand=True,
                 horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
-        if self._onboarding_step <= 1:
+        if self._onboarding_step == ONBOARDING_LANGUAGE:
             self._body.controls = [
                 self._wordmark(),
                 ft.Text(self._t("onboarding_welcome"), size=26, weight=ft.FontWeight.W_700, color=self.p.text),
                 ft.Text(self._t("onboarding_step1"), size=15, color=self.p.text),
-                ft.Text(f"{self._t('night_chip')}    {self._t('daily_chip')}", size=16, color=self.p.link),
+                self._kicker(self._t("onboarding_language")),
+                ft.Text(self._t("onboarding_language_help"), size=13, color=self.p.muted),
+                ft.Row(
+                    spacing=8,
+                    controls=[
+                        self._choice_chip("English", selected=self._lang != "el", on_click=self._set_language("en")),
+                        self._choice_chip("Ελληνικά", selected=self._lang == "el", on_click=self._set_language("el")),
+                    ],
+                ),
                 ft.Text(self._t("responsible_use"), size=13, color=self.p.warning),
-                self._text_button(self._t("next"), self._onboarding_next),
+                self._primary_button(self._t("continue"), self._onboarding_next),
                 self._text_button(self._t("skip"), self._onboarding_skip),
             ]
-        else:
+        elif self._onboarding_step == ONBOARDING_LIMITS:
             month_default = _amount_text(DEFAULT_MONTH_LIMIT_CENTS)
             night_default = _amount_text(DEFAULT_NIGHT_LIMIT_CENTS)
-            self._onboard_month_field = self._field(self._t("month_limit"), value=self._onboard_month or month_default)
-            self._onboard_night_field = self._field(self._t("night_limit"), value=self._onboard_night or night_default)
+            self._onboard_month_field = self._field(
+                self._t("month_limit_euros"),
+                value=self._onboard_month or month_default,
+                label=self._t("month_limit"),
+            )
+            self._onboard_night_field = self._field(
+                self._t("night_limit_euros"),
+                value=self._onboard_night or night_default,
+                label=self._t("night_limit"),
+            )
             self._body.controls = [
                 self._wordmark(),
                 ft.Text(self._t("onboarding_limits"), size=26, weight=ft.FontWeight.W_700, color=self.p.text),
                 ft.Text(self._t("onboarding_step2"), size=15, color=self.p.text),
+                ft.Text(self._t("onboarding_month_help"), size=13, color=self.p.muted),
                 self._onboard_month_field,
+                self._text_button(self._t("skip_month"), self._onboarding_skip_month),
+                ft.Text(self._t("onboarding_night_help"), size=13, color=self.p.muted),
                 self._onboard_night_field,
-                self._text_button(self._t("start"), self._onboarding_finish),
-                self._text_button(self._t("skip"), self._onboarding_skip),
+                self._text_button(self._t("skip_night"), self._onboarding_skip_night),
+                self._primary_button(self._t("continue"), self._onboarding_save_limits),
+                self._text_button(self._t("skip"), self._onboarding_skip_limits),
+            ]
+        else:
+            categories = await self._remember_categories()
+            active = [category for category in categories if not category.archived]
+            if active and self.selected_id not in {category.id for category in active}:
+                self.selected_id = active[0].id
+            selected = next((category for category in active if category.id == self.selected_id), None)
+            accent = self.p.paint(selected.color) if selected is not None else self.p.primary
+            self._sync_entry_date(selected.kind if selected is not None else NIGHT)
+            self._amount_field = None
+            self._note_field = None
+            tiles = [self._category_tile(category) for category in active]
+            self._body.controls = [
+                self._wordmark(),
+                ft.Text(self._t("onboarding_first"), size=26, weight=ft.FontWeight.W_700, color=self.p.text),
+                ft.Text(self._t("onboarding_first_help"), size=15, color=self.p.text),
+                ft.Text(self._t("tap_amount"), size=13, color=self.p.muted),
+                ft.Row(
+                    wrap=True,
+                    spacing=8,
+                    run_spacing=8,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    controls=tiles,
+                ),
+                ft.Row(
+                    wrap=True,
+                    spacing=8,
+                    run_spacing=8,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    controls=[self._amount_chip(euros, accent) for euros in QUICK_AMOUNT_EUROS],
+                ),
+                self._date_chip(selected.kind if selected is not None else NIGHT),
+                self._text_button(self._t("skip_first"), self._onboarding_skip_first),
             ]
         self.page.update()
 
     async def _onboarding_next(self, _event: ft.Event[ft.Control] | None = None) -> None:
-        self._onboarding_step = 2
+        self._onboarding_step = ONBOARDING_LIMITS
         await self._show_onboarding()
 
     async def _onboarding_skip(self, _event: ft.Event[ft.Control] | None = None) -> None:
         await self._complete_onboarding(apply_defaults=True)
 
-    async def _onboarding_finish(self, _event: ft.Event[ft.Control] | None = None) -> None:
+    async def _onboarding_skip_month(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._onboard_month = ""
+        if getattr(self, "_onboard_month_field", None) is not None:
+            self._onboard_month_field.value = ""
+        self.page.update()
+
+    async def _onboarding_skip_night(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._onboard_night = ""
+        if getattr(self, "_onboard_night_field", None) is not None:
+            self._onboard_night_field.value = ""
+        self.page.update()
+
+    async def _onboarding_skip_limits(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        current = await self._ledger.settings()
+        await self._ledger.save_settings(
+            replace(current, month_limit_cents=None, night_limit_cents=None)
+        )
+        self._onboarding_step = ONBOARDING_FIRST_EXPENSE
+        await self._show_onboarding()
+
+    async def _onboarding_save_limits(self, _event: ft.Event[ft.Control] | None = None) -> None:
         month_raw = getattr(self, "_onboard_month_field", None)
         night_raw = getattr(self, "_onboard_night_field", None)
         try:
-            month = parse_limit_to_cents(month_raw.value or "") if month_raw is not None else DEFAULT_MONTH_LIMIT_CENTS
-            night = parse_limit_to_cents(night_raw.value or "") if night_raw is not None else DEFAULT_NIGHT_LIMIT_CENTS
+            month = parse_limit_to_cents((month_raw.value or "").strip()) if month_raw is not None else None
+            night = parse_limit_to_cents((night_raw.value or "").strip()) if night_raw is not None else None
         except ExpenseError as exc:
             self._toast(str(exc))
             return
         current = await self._ledger.settings()
         await self._ledger.save_settings(
-            replace(
-                current,
-                month_limit_cents=month if month is not None else DEFAULT_MONTH_LIMIT_CENTS,
-                night_limit_cents=night if night is not None else DEFAULT_NIGHT_LIMIT_CENTS,
-                onboarding_completed=True,
-            )
+            replace(current, month_limit_cents=month, night_limit_cents=night)
         )
-        await self._enter_home_after_onboarding()
+        self._onboarding_step = ONBOARDING_FIRST_EXPENSE
+        await self._show_onboarding()
+
+    async def _onboarding_skip_first(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._complete_onboarding(apply_defaults=False)
+
+    async def _onboarding_finish(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._onboarding_save_limits()
 
     async def _complete_onboarding(self, *, apply_defaults: bool) -> None:
         current = await self._ledger.settings()
@@ -3270,6 +3490,7 @@ class BudgetAnimalApp:
             if current.night_limit_cents is None:
                 changes["night_limit_cents"] = DEFAULT_NIGHT_LIMIT_CENTS
         await self._ledger.save_settings(replace(current, **changes))
+        self._track("onboarding_done")
         await self._enter_home_after_onboarding()
 
     async def _enter_home_after_onboarding(self) -> None:
@@ -3279,7 +3500,7 @@ class BudgetAnimalApp:
         self.page.update()
 
     async def _replay_onboarding(self, _event: ft.Event[ft.Control] | None = None) -> None:
-        self._onboarding_step = 1
+        self._onboarding_step = ONBOARDING_LANGUAGE
         self.page.navigation_bar = None
         self._nav = None
         await self._show_onboarding()
@@ -3335,7 +3556,7 @@ class BudgetAnimalApp:
 
     async def _show_legal(self, title_key: str, filename: str) -> None:
         self._screen = title_key
-        text = _doc_text(filename, self._lang)
+        text = plain_doc(_doc_text(filename, self._lang))
         assert self._body is not None
         self._body.controls = [
             self._screen_title(self._t(title_key)),

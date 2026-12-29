@@ -149,6 +149,9 @@ budget-animal/
     months.py                  # month browsing helpers
     privacy.py                 # consent helpers, export, restore, and erasure
     i18n.py                    # English and Greek screens
+    onboarding.py              # first-launch steps
+    analytics.py               # opt-in on-device usage counts
+    feedback.py                # tester feedback URL
     limits.py                  # 80% and over
     recap.py                   # last-night recap
     comments.py                # English and Greek lines
@@ -207,4 +210,6 @@ When a night gets its first night-out expense, or when the chip says Tonight, a 
 
 Privacy, terms, and support are in `docs/`. Settings can open the same files offline.
 
-GitHub Actions runs `pytest` and `pip-audit` for `budget-animal/`. Dependabot watches that requirements file.
+GitHub Actions runs `pytest` and `pip-audit` for `budget-animal/`. A second workflow builds the static web app. Dependabot watches that requirements file.
+
+Outside testers: [`../TESTING.md`](../TESTING.md). How to host the web build or make an APK: [`docs/BETA.md`](docs/BETA.md).
