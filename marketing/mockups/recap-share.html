@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <title>Κάρτα χωρίς ποσά</title>
+  <link rel="stylesheet" href="phone.css">
+</head>
+<body class="light">
+  <div class="stage" id="stage">
+    <div class="reel-kicker">BUDGET ANIMAL</div>
+    <div class="reel-title">Η κάρτα βγαίνει χωρίς ευρώ.</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>12:11</span><span>5G  ▮▮▮</span></div>
+        <div class="app recap-screen">
+          <div class="wordmark">
+            <img src="../assets/logo.png" alt="">
+            <strong>Budget Animal</strong>
+          </div>
+          <h2>Ανασκόπηση χθες</h2>
+          <p class="comment">Ανάμεικτη νύχτα. Τα ποσοστά μένουν στην κάρτα.</p>
+          <div class="bar-row"><div class="top"><span>Ποτά</span><span>44%</span></div><div class="track"><div class="fill" style="width:44%;background:#1E7F78"></div></div></div>
+          <div class="bar-row"><div class="top"><span>Είσοδος</span><span>18%</span></div><div class="track"><div class="fill" style="width:18%;background:#B8326E"></div></div></div>
+          <div class="bar-row"><div class="top"><span>Ταξί</span><span>38%</span></div><div class="track"><div class="fill" style="width:38%;background:#9A6A00"></div></div></div>
+          <div class="share-btn" id="share">Κάρτα κοινοποίησης</div>
+          <div class="nav"><span>Αρχική</span><span>Πλάνα</span><span>Κατηγορίες</span><span>Ιστορικό</span></div>
+        </div>
+        <div class="card-overlay" id="overlay">
+          <div class="share-card">
+            <div class="mini-bar"></div>
+            <div class="wordmark">
+              <img src="../assets/logo.png" alt="">
+              <strong>BUDGET ANIMAL</strong>
+            </div>
+            <div class="kicker">Σάβ 13 Δεκ</div>
+            <h3>Η διαδρομή της επιστροφής</h3>
+            <p class="cmt">Η επιστροφή ήταν προγραμματισμένο κόστος, όχι έκπληξη.</p>
+            <div class="bar-row"><div class="top"><span>Ποτά</span><span>44%</span></div><div class="track"><div class="fill" style="width:44%;background:#1E7F78"></div></div></div>
+            <div class="bar-row"><div class="top"><span>Είσοδος</span><span>18%</span></div><div class="track"><div class="fill" style="width:18%;background:#B8326E"></div></div></div>
+            <div class="bar-row"><div class="top"><span>Ταξί</span><span>38%</span></div><div class="track"><div class="fill" style="width:38%;background:#9A6A00"></div></div></div>
+            <p class="safe">χωρίς ποσά · budget animal</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="finger" id="finger"></div>
+  </div>
+  <script src="phone.js"></script>
+  <script>
+    (async () => {
+      const stage = $("stage");
+      const finger = $("finger");
+      const share = $("share");
+      await wait(1100);
+      const pos = centerOf(share, stage);
+      moveFinger(finger, pos.x + 30, pos.y + 60);
+      finger.classList.add("show");
+      finger.style.transition = "left 0.4s ease, top 0.4s ease, transform 0.12s ease";
+      await wait(400);
+      moveFinger(finger, pos.x, pos.y);
+      await wait(420);
+      finger.classList.add("press");
+      await wait(160);
+      finger.classList.remove("press");
+      $("overlay").classList.add("show");
+      finger.classList.remove("show");
+      await wait(2800);
+    })();
+  </script>
+</body>
+</html>

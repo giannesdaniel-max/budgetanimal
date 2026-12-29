@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <title>Υπενθύμιση μεσημέρι</title>
+  <link rel="stylesheet" href="phone.css">
+</head>
+<body class="dark">
+  <div class="stage" id="stage">
+    <div class="reel-kicker">BUDGET ANIMAL</div>
+    <div class="reel-title">Το μεσημέρι σε θυμάται. Εσύ όχι.</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>12:04</span><span>5G  ▮▮▮</span></div>
+        <div class="app lock" id="lock">
+          <div class="clock">12:04</div>
+          <div class="day">Κυριακή 14 Δεκ</div>
+          <div class="notice" id="notice">
+            <img src="../assets/logo.png" alt="">
+            <div>
+              <div class="appname">BUDGET ANIMAL</div>
+              <div class="msg">Η ανασκόπηση της χθεσινής είναι έτοιμη.</div>
+            </div>
+          </div>
+        </div>
+        <div class="app recap-screen hidden" id="recap">
+          <div class="wordmark">
+            <img src="../assets/logo.png" alt="">
+            <strong>Budget Animal</strong>
+          </div>
+          <h2>Χθες βράδυ</h2>
+          <p class="comment">Πλήρης κύκλος · νυχτερινή έξοδος 46,00 € / 50,00 €</p>
+          <div class="bar-row"><div class="top"><span>Ποτά</span><span>48%</span></div><div class="track"><div class="fill" style="width:48%;background:#A0DAD1"></div></div></div>
+          <div class="bar-row"><div class="top"><span>Είσοδος</span><span>22%</span></div><div class="track"><div class="fill" style="width:22%;background:#F5B2C9"></div></div></div>
+          <div class="bar-row"><div class="top"><span>Ταξί</span><span>30%</span></div><div class="track"><div class="fill" style="width:30%;background:#F5DBA4"></div></div></div>
+          <div class="share-btn" id="share">Κάρτα κοινοποίησης</div>
+          <div class="nav"><span>Αρχική</span><span>Πλάνα</span><span>Κατηγορίες</span><span>Ιστορικό</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="finger" id="finger"></div>
+  </div>
+  <script src="phone.js"></script>
+  <script>
+    (async () => {
+      const stage = $("stage");
+      const finger = $("finger");
+      const notice = $("notice");
+      await wait(700);
+      notice.classList.add("show");
+      await wait(1400);
+      const pos = centerOf(notice, stage);
+      moveFinger(finger, pos.x, pos.y + 70);
+      finger.classList.add("show");
+      finger.style.transition = "left 0.4s ease, top 0.4s ease, transform 0.12s ease";
+      await wait(450);
+      moveFinger(finger, pos.x, pos.y);
+      await wait(420);
+      finger.classList.add("press");
+      await wait(160);
+      finger.classList.remove("press");
+      $("lock").classList.add("hidden");
+      $("recap").classList.remove("hidden");
+      finger.classList.remove("show");
+      await wait(2800);
+    })();
+  </script>
+</body>
+</html>

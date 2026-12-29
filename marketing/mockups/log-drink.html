@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <title>Καταχώριση ποτού</title>
+  <link rel="stylesheet" href="phone.css">
+</head>
+<body class="light">
+  <div class="stage" id="stage">
+    <div class="reel-kicker">BUDGET ANIMAL</div>
+    <div class="reel-title">Ένα πάτημα και το ποτό γράφτηκε.</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="notch"></div>
+        <div class="status"><span>23:41</span><span>5G  ▮▮▮</span></div>
+        <div class="app">
+          <div class="wordmark">
+            <img src="../assets/logo.png" alt="">
+            <strong>Budget Animal</strong>
+          </div>
+          <div class="month">
+            <div class="label">Δεκέμβριος</div>
+            <div class="total">184,00 €</div>
+            <div class="meta">Εντός ορίου · νύχτα 22,00 €</div>
+          </div>
+          <div class="kicker">Καταχώριση</div>
+          <div class="tiles">
+            <div class="tile on"><span class="emoji">🍸</span>Ποτά</div>
+            <div class="tile"><span class="emoji">🎟️</span>Είσοδος</div>
+            <div class="tile"><span class="emoji">🚕</span>Ταξί</div>
+            <div class="tile"><span class="emoji">🍔</span>Φαγητό</div>
+          </div>
+          <div class="chips">
+            <div class="chip">5,00 €</div>
+            <div class="chip" id="chip8">8,00 €</div>
+            <div class="chip">10,00 €</div>
+            <div class="chip">15,00 €</div>
+          </div>
+          <div class="datechip">Απόψε</div>
+          <div class="kicker">Ανασκόπηση χθες</div>
+          <div class="toast" id="toast">8,00 € Ποτά καταχωρίστηκε</div>
+          <div class="nav"><span>Αρχική</span><span>Πλάνα</span><span>Κατηγορίες</span><span>Ιστορικό</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="finger" id="finger"></div>
+  </div>
+  <script src="phone.js"></script>
+  <script>
+    (async () => {
+      const stage = $("stage");
+      const finger = $("finger");
+      const chip = $("chip8");
+      const toast = $("toast");
+      await wait(900);
+      const pos = centerOf(chip, stage);
+      moveFinger(finger, pos.x + 40, pos.y + 80);
+      finger.classList.add("show");
+      await wait(500);
+      moveFinger(finger, pos.x, pos.y);
+      finger.style.transition = "left 0.45s ease, top 0.45s ease, transform 0.12s ease";
+      await wait(500);
+      finger.classList.add("press");
+      chip.classList.add("tap");
+      await wait(180);
+      finger.classList.remove("press");
+      toast.classList.add("show");
+      document.querySelector(".month .total").textContent = "192,00 €";
+      document.querySelector(".month .meta").textContent = "Εντός ορίου · νύχτα 30,00 €";
+      await wait(2200);
+      finger.classList.remove("show");
+    })();
+  </script>
+</body>
+</html>
