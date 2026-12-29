@@ -21,3 +21,7 @@ def default_store_path() -> Path:
 
 def ui_prefs_path(store_path: Path) -> Path:
     return Path(store_path).with_name(Path(store_path).name + ".ui.json")
+
+
+def usage_log_path(store_path: Path) -> Path:
+    return Path(store_path).with_name(Path(store_path).name + ".usage.json")

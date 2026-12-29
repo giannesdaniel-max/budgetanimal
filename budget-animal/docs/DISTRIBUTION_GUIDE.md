@@ -23,6 +23,8 @@ This writes the store icon, Play 512 icon, adaptive foreground, favicon, splash,
 | macOS | `flet build macos` |
 | Linux | `flet build linux` |
 
+Beta testers can use the static web build or a side-loaded APK. The exact free-host steps are in [`BETA.md`](BETA.md). Tester instructions are in [`../../TESTING.md`](../../TESTING.md).
+
 ## Host the privacy policy and support pages
 
 The store listings need public URLs. Publish these files as static pages:

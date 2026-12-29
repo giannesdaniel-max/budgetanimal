@@ -16,6 +16,6 @@ This is a short Art. 30-style record for a local-first app. It is not a filing w
 | Security measures | Atomic writes, `.bak` recovery, POSIX `0700`/`0600` where supported, optional Fernet encryption, optional PIN with lockout, input validation, no amount/note/PIN logging |
 | Sub-processors | None |
 | Automated decisions | None |
-| Telemetry | None |
+| Telemetry | Optional on-device usage counts, off by default. No upload. |
 
 Greek summary: Τα δεδομένα μένουν στη συσκευή. Δεν υπάρχει εκτελών την επεξεργασία. Οι μετρητές είναι ειδική κατηγορία και ανοίγουν μόνο με ρητή συγκατάθεση. Η διαγραφή και η εξαγωγή γίνονται από τις Ρυθμίσεις.

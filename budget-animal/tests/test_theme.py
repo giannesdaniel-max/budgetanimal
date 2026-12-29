@@ -45,7 +45,7 @@ def test_old_neon_defaults_map_and_custom_colors_stay():
 
 def test_theme_choice_persists_beside_language(tmp_path: Path):
     store = tmp_path / "expenses.json"
-    assert load_ui_prefs(store) == {"language": "en", "theme": LIGHT}
+    assert load_ui_prefs(store) == {"language": "en", "theme": LIGHT, "analytics": "off"}
     save_ui_prefs(store, language="el", theme=DARK)
     save_ui_prefs(store, language="en")
     loaded = load_ui_prefs(store)

@@ -14,7 +14,7 @@ Budget Animal keeps the spending log on the device that runs it. This note says 
 
 **Share cards.** A 9:16 card may show category percentages, a spending-style title, a comment, and counters only if you tick that box. It never shows euro amounts, `€`, or `EUR`.
 
-**No telemetry.** The app does not include analytics, ads, crash reporters, or tracking pixels.
+**Usage counts.** Optional usage counts stay **off** until you turn them on in Settings. If you opt in, the app keeps a short on-device tally of coarse events such as opens, expenses logged, recap, and share card. Those counts never include amounts, notes, or PINs. Nothing is uploaded. Turning the switch off deletes the tally. There are no ads, crash reporters, or tracking pixels.
 
 **Your rights.**
 - Access and portability (Arts. 15 and 20): Settings → Export my data writes JSON and CSV on this device.
@@ -38,7 +38,7 @@ Budget Animal keeps the spending log on the device that runs it. This note says 
 
 **Κάρτα κοινοποίησης.** Η κάρτα 9:16 μπορεί να δείχνει ποσοστά κατηγοριών, τίτλο ύφους, σχόλιο και μετρητές μόνο αν το επιλέξεις. Δεν δείχνει ποτέ ποσά, `€` ή `EUR`.
 
-**Χωρίς τηλεμετρία.** Δεν υπάρχουν analytics, διαφημίσεις, αναφορές σφαλμάτων ή ιχνηλάτες.
+**Μετρήσεις χρήσης.** Οι προαιρετικές μετρήσεις μένουν **κλειστές** μέχρι να τις ανοίξεις στις Ρυθμίσεις. Αν συναινέσεις, η εφαρμογή κρατά σε αυτή τη συσκευή ένα σύντομο σύνολο γεγονότων όπως ανοίγματα, καταχωρίσεις, ανασκόπηση και κάρτα. Δεν περιλαμβάνουν ποσά, σημειώσεις ή PIN. Τίποτα δεν ανεβαίνει. Το κλείσιμο διαγράφει το σύνολο. Δεν υπάρχουν διαφημίσεις, αναφορές σφαλμάτων ή ιχνηλάτες.
 
 **Δικαιώματα.**
 - Πρόσβαση και φορητότητα (άρθρα 15 και 20): Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή.
