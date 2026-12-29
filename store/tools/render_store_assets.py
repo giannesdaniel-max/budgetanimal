@@ -93,10 +93,10 @@ def render_feature_graphic(path: Path, *, language: str) -> None:
     image.paste(logo, (118, 166), logo)
     title = "Budget Animal"
     if language == "el":
-        line = "Έξοδος και καθημερινά έξοδα, σε ευρώ."
+        line = "Έξοδος και καθημερινά έξοδα."
         sub = "Χωρίς λογαριασμό. Τα ποσά μένουν στη συσκευή."
     else:
-        line = "Nights out and everyday costs, in euros."
+        line = "Nights out and everyday costs."
         sub = "No account. Amounts stay on the device."
     greek = language == "el"
     draw.text((320, 168), title, font=_font(54, bold=True), fill=INK)
@@ -150,6 +150,8 @@ def render_share_cards() -> None:
     jobs = (
         ("en", "light", STORE / "screenshots" / "en" / "04-share-card-light.png"),
         ("en", "dark", STORE / "screenshots" / "en" / "14-share-card-dark.png"),
+        ("el", "light", STORE / "screenshots" / "el" / "04-share-card-light.png"),
+        ("el", "dark", STORE / "screenshots" / "el" / "05-share-card-dark.png"),
     )
     for language, mode, path in jobs:
         recap = _demo_recap(language)

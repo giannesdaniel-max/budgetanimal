@@ -124,7 +124,7 @@ budget-animal/
     budget_animal.ico          # Windows shortcut icon, converted from icon.png
     icons/                     # PWA / web launcher icons and loading image
     index.html                 # web splash with the spinning logo
-    fonts/                     # Nunito
+    fonts/                     # Nunito, plus Noto Sans for Greek share cards
   scripts/
     install_shortcut.ps1       # Start Menu shortcut for the Windows taskbar
     build_icons.py             # store, PWA, and in-app icons from the logo sources

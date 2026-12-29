@@ -235,7 +235,7 @@ When 12 testers have 14 continuous opted-in days:
 
 1. Play Console Dashboard → Apply for production.
 2. About your closed test: recruitment, engagement, feedback summary.
-3. About your app: audience is adults who go out and want a private euro log; first-year install range, pick an honest band.
+3. About your app: audience is adults who go out and want a private spending log; first-year install range, pick an honest band.
 4. About production readiness: what you changed after testing, and why the build is ready.
 
 Review is often about a week, sometimes longer. Production access is not automatic.

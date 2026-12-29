@@ -2,7 +2,7 @@
 
 English is the primary Play listing. Write and upload this first. Add Greek later as a translation if you want it.
 
-Audience: young adults who go out and still have everyday costs in the same month. The copy is for a global listing. The app itself records euros only.
+Audience: young adults who go out and still have everyday costs in the same month. The copy is for a global listing. It does not name a currency.
 
 Character counts below were measured on the paste-ready strings.
 
@@ -14,7 +14,6 @@ Play limit: 30 characters.
 | --- | --- | --- |
 | **Budget Animal** | 13 | Recommended. Matches the app, the icon, and the current package label. |
 | Budget Animal Log | 17 | Clearer in search if the short name feels vague. |
-| Budget Animal EUR | 17 | Says the currency up front. Less friendly as a home-screen name. |
 
 Use **Budget Animal** unless the name is already taken in Play Console.
 
@@ -22,16 +21,16 @@ Use **Budget Animal** unless the name is already taken in Play Console.
 
 Play limit: 80 characters. No emoji.
 
-**Recommended** (71 characters):
+**Recommended** (62 characters):
 
 ```
-Log nights out and everyday costs in euros. Offline, no account needed.
+Log nights out and everyday costs. Offline, no account needed.
 ```
 
-Backup (66 characters):
+Backup (57 characters):
 
 ```
-Track nights out and daily spending in euros. Offline. No account.
+Track nights out and daily spending. Offline. No account.
 ```
 
 ## Full description
@@ -39,7 +38,7 @@ Track nights out and daily spending in euros. Offline. No account.
 Play limit: 4,000 characters.
 
 ```
-Budget Animal is a spending log for nights out and the ordinary costs that still land in the same month. It records euros only. There is no account, no ads, and no feed. You open it, tap a category, and save the amount before you forget it.
+Budget Animal is a spending log for nights out and the ordinary costs that still land in the same month. There is no account, no ads, and no feed. You open it, tap a category, and save the amount before you forget it.
 
 Drinks, entry, and taxi start as night-out categories. Food and other start as daily. You can rename categories, add your own, and switch a category between night out and daily.
 
@@ -73,7 +72,7 @@ Play limit: 500 characters per language.
 ```
 First closed-test build of Budget Animal.
 
-Log nights out and everyday costs in euros. Night-out categories count toward a night limit. Everything counts toward the month. Last night recap can make a share card with percentages and no money amounts.
+Log nights out and everyday costs. Night-out categories count toward a night limit. Everything counts toward the month. Last night recap can make a share card with percentages and no money amounts.
 
 English and Greek screens. Light and dark themes. Optional PIN and encryption. Export, restore, and delete-all are in Settings.
 

@@ -2,7 +2,7 @@
 
 This folder is the Play Console pack for Budget Animal. English is the default listing language. The audience is young adults who go out, anywhere the app is offered. Greek listing text is included as a second language. Greek screenshots are optional extras.
 
-The app source is unchanged. Screenshots were rendered from the current web build (`flet run --web`) with sample data. Share-card images come from the same card renderer the app uses, and they contain no money amounts.
+Screenshots were rendered from the current web build (`flet run --web`) with sample data. Share-card images come from the same card renderer the app uses, and they contain no money amounts. Greek cards use the bundled Noto Sans fallback because Nunito does not cover Greek.
 
 ## What to paste first
 
@@ -24,7 +24,7 @@ The app source is unchanged. Screenshots were rendered from the current web buil
 
 Upload 2 to 8 phone screenshots. For Play promotion, use at least four images at 1080×1920. The recommended English set is listed in `listing/en.md`.
 
-Share-card screenshots (`*-share-card-*.png`) show percentages, a title, and a comment. They do not show euro amounts, `€`, or `EUR`. English cards are the ones to upload. Greek share cards are omitted because the bundled Nunito files miss most Greek letters, so the card renderer draws empty boxes. Greek in-app screenshots still look correct because the web build can fall back to another font.
+Share-card screenshots (`*-share-card-*.png`) show percentages, a title, and a comment. They do not show money amounts. English cards belong on the default listing. Greek cards are optional extras.
 
 ## Sample data in the screenshots
 
