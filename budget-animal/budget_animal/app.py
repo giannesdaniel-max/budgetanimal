@@ -32,6 +32,8 @@ from budget_animal.history import (
     months_in_history,
     paginate_history,
 )
+from budget_animal.insights import build_insights
+from budget_animal.insights_screen import insights_controls
 from budget_animal.kinds import (
     DAILY,
     NIGHT,
@@ -126,6 +128,9 @@ class BudgetAnimalApp:
         self._history_chips: ft.Row | None = None
         self._view_year: int | None = None
         self._view_month: int | None = None
+        self._insights_year: int | None = None
+        self._insights_month: int | None = None
+        self._insights_currency: str | None = None
         self._restore_draft = ""
         self._restore_bytes: bytes | None = None
         self._restore_ready = False
@@ -237,6 +242,8 @@ class BudgetAnimalApp:
                 await self._patch_settings(onboarding_completed=True)
             if "screen=recap" in self._launch_blob():
                 await self._show_recap()
+            elif "screen=insights" in self._launch_blob():
+                await self._show_insights()
             else:
                 start_tab = self._launch_tab()
                 if start_tab:
@@ -524,11 +531,80 @@ class BudgetAnimalApp:
         assert self._body is not None
         self._body.controls = [
             self._screen_title(self._t("history_title")),
+            self._text_button(self._t("insights_open"), self._open_insights),
             self._history_summary,
             self._history_search,
             self._history_chips,
             self._history_results,
         ]
+
+    async def _open_insights(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._show_insights()
+        self.page.update()
+
+    async def _show_insights(self) -> None:
+        self._tab = 3
+        self._screen = "insights"
+        self._amount_field = None
+        self._note_field = None
+        if self._nav is not None:
+            self._nav.selected_index = 3
+        today = date.today()
+        year = self._insights_year or today.year
+        month = self._insights_month or today.month
+        expenses = await self._ledger.expenses()
+        categories = await self._remember_categories()
+        snapshot = build_insights(
+            expenses,
+            categories,
+            year=year,
+            month=month,
+            today=today,
+            currency=self._insights_currency,
+            unknown_name=self._t("insights_unknown"),
+        )
+        self._insights_year = snapshot.year
+        self._insights_month = snapshot.month
+        self._insights_currency = snapshot.currency
+        can_next = (snapshot.year, snapshot.month) < (today.year, today.month)
+        assert self._body is not None
+        self._body.controls = insights_controls(
+            snapshot,
+            palette=self.p,
+            language=self._lang,
+            can_go_next=can_next,
+            on_prev=self._shift_insights_month(-1),
+            on_next=self._shift_insights_month(1) if can_next else None,
+            on_back=self._back_from_insights,
+            on_currency=self._pick_insights_currency,
+        )
+
+    def _shift_insights_month(self, delta: int):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            today = date.today()
+            year = self._insights_year or today.year
+            month = self._insights_month or today.month
+            year, month = shift_month(year, month, delta)
+            if (year, month) > (today.year, today.month):
+                return
+            self._insights_year = year
+            self._insights_month = month
+            await self._show_insights()
+            self.page.update()
+
+        return _on_click
+
+    def _pick_insights_currency(self, currency: str):
+        async def _on_click(_event: ft.Event[ft.Control] | None = None) -> None:
+            self._insights_currency = currency
+            await self._show_insights()
+            self.page.update()
+
+        return _on_click
+
+    async def _back_from_insights(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._show_history()
+        self.page.update()
 
     async def _show_plans(self) -> None:
         self._tab = 1
@@ -990,6 +1066,8 @@ class BudgetAnimalApp:
             await self._open_restore()
         elif self._screen == "recurring":
             await self._open_recurring()
+        elif self._screen == "insights":
+            await self._show_insights()
         elif self._screen == "history" or self._tab == 3:
             await self._show_history()
         else:
