@@ -8,6 +8,7 @@ Settings holds language, notifications, privacy, and the data file.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -28,6 +29,7 @@ from budget_animal.display import (
     night_heading,
     night_possessive,
     rounds_label,
+    story_date_label,
 )
 from budget_animal.history import (
     HISTORY_PAGE_SIZE,
@@ -184,6 +186,7 @@ class BudgetAnimalApp:
         self._onboard_night = ""
         self._analytics_on = analytics_enabled(self.store_path)
         self._share_preview: Path | None = None
+        self._toast_banner: ft.Control | None = None
         self._url_launcher: ft.UrlLauncher | None = None
         self._clipboard: ft.Clipboard | None = None
         self._pin_recovery = False
@@ -889,14 +892,10 @@ class BudgetAnimalApp:
                 run_spacing=8,
                 controls=[self._swatch(color) for color in COLOR_SWATCHES],
             ),
-            ft.Row(
-                spacing=8,
-                controls=[
-                    self._text_button(self._t("back"), self._back_from_category),
-                    self._text_button(self._t("save"), self._save_category_form),
-                ],
-            ),
+            self._primary_button(self._t("save"), self._save_category_form),
+            self._text_button(self._t("back"), self._back_from_category),
         ]
+        self.page.run_task(self._scroll_body_top)
 
     async def _on_nav(self, event: ft.Event[ft.NavigationBar]) -> None:
         index = event.control.selected_index
@@ -1026,6 +1025,14 @@ class BudgetAnimalApp:
             self.page.update()
 
         self._toast(self._t("removed_amount", amount=format_eur(removed.amount_cents), name=name), undo=_undo)
+
+    async def _scroll_body_top(self) -> None:
+        if self._body is None:
+            return
+        try:
+            await self._body.scroll_to(offset=0, duration=0)
+        except Exception:
+            return
 
     async def _refresh_entry_ui(self) -> None:
         if self._screen == "onboarding":
@@ -1548,6 +1555,7 @@ class BudgetAnimalApp:
             self._night_field = self._field(
                 "2026-12-13",
                 value=self._night_draft or chosen.isoformat(),
+                label=self._t("date_label"),
                 on_submit=self._apply_night_text,
             )
             controls.append(self._night_field)
@@ -1677,7 +1685,7 @@ class BudgetAnimalApp:
         self._body.controls = [
             self._screen_title(self._t("last_night")),
 
-            ft.Text(night.isoformat(), size=TYPE_CAPTION, color=self.p.muted),
+            ft.Text(story_date_label(night, self._lang), size=TYPE_CAPTION, color=self.p.muted),
             ft.Text(title, size=28, weight=ft.FontWeight.W_700, color=self.p.text),
             ft.Text(versus, size=14, color=self.p.level_color[progress.level]),
             *rows,
@@ -1689,7 +1697,7 @@ class BudgetAnimalApp:
                 wrap=True,
                 controls=[
                     self._choice_chip(
-                        self._t("include_counters"),
+                        self._t("include_counters_on") if self._share_counters else self._t("include_counters_off"),
                         selected=self._share_counters,
                         on_click=self._toggle_share_counters,
                     )
@@ -2200,7 +2208,7 @@ class BudgetAnimalApp:
                 )
             )
             body.append(ft.ProgressBar(value=fraction, color=color, bgcolor=self.p.track, bar_height=8))
-        if pace is not None:
+        if pace is not None and pace.pace_level != LimitLevel.NONE:
             pace_color = self.p.level_color[pace.pace_level if pace.pace_level != LimitLevel.NONE else LimitLevel.OK]
             pace_label = {
                 LimitLevel.OK: self._t("pace_ok"),
@@ -2685,23 +2693,58 @@ class BudgetAnimalApp:
         )
 
     def _toast(self, message: str, undo=None) -> None:
-        async def _on_action(_event: ft.Event[ft.SnackBar]) -> None:
+        self._hide_toast()
+
+        async def _undo_click(_event: ft.Event[ft.Control]) -> None:
+            self._hide_toast()
+            self.page.update()
             if undo is not None:
                 await undo()
 
-        self.page.pop_dialog()
-        self.page.show_dialog(
-            ft.SnackBar(
-                content=ft.Text(message, color=self.p.text),
-                bgcolor=self.p.raised,
-                behavior=ft.SnackBarBehavior.FLOATING,
-                margin=ft.Margin.only(left=16, right=16, bottom=96),
-                duration=ft.Duration(milliseconds=5000),
-                persist=False,
-                action=self._t("undo") if undo else None,
-                on_action=_on_action if undo else None,
+        async def _dismiss() -> None:
+            await asyncio.sleep(5)
+            if self._toast_banner is banner:
+                self._hide_toast()
+                self.page.update()
+
+        actions: list[ft.Control] = [
+            ft.Text(message, size=14, color=self.p.text, expand=True),
+        ]
+        if undo is not None:
+            actions.append(
+                ft.TextButton(
+                    content=ft.Text(
+                        self._t("undo"),
+                        size=14,
+                        weight=ft.FontWeight.W_700,
+                        color=self.p.link,
+                    ),
+                    on_click=_undo_click,
+                )
             )
+        banner = ft.Container(
+            left=16,
+            right=16,
+            top=12,
+            padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+            border_radius=ft.BorderRadius.all(16),
+            bgcolor=self.p.raised,
+            border=ft.Border.all(1, self.p.line),
+            content=ft.Row(
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=actions,
+            ),
         )
+        self._toast_banner = banner
+        self.page.overlay.append(banner)
+        self.page.update()
+        self.page.run_task(_dismiss)
+
+    def _hide_toast(self) -> None:
+        banner = self._toast_banner
+        self._toast_banner = None
+        if banner is not None and banner in self.page.overlay:
+            self.page.overlay.remove(banner)
 
     def _remember_note(self, event: ft.Event[ft.TextField]) -> None:
         if event.control is self._note_field:

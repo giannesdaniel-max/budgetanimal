@@ -288,6 +288,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "history_empty_cta": "Go to Home and tap an amount.",
         "recap_empty_cta": "Log a night-out expense, then come back after that night.",
         "encryption_status": "Encryption at rest: {state}",
+        "date_label": "Date",
+        "include_counters_off": "Include counters: off",
+        "include_counters_on": "Include counters: on",
     },
     "el": {
         "tagline": "Γράψε την έξοδο πριν την ξεχάσεις.",
@@ -574,6 +577,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "history_empty_cta": "Πήγαινε στην Αρχική και πάτα ένα ποσό.",
         "recap_empty_cta": "Καταχώρισε νυχτερινή έξοδο και γύρνα μετά από εκείνη τη νύχτα.",
         "encryption_status": "Κρυπτογράφηση στον δίσκο: {state}",
+        "date_label": "Ημερομηνία",
+        "include_counters_off": "Μετρητές στην κάρτα: όχι",
+        "include_counters_on": "Μετρητές στην κάρτα: ναι",
     },
 }
 
