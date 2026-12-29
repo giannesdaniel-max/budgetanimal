@@ -234,7 +234,7 @@ h2 { font-size: clamp(1.5rem, 5vw, 2.1rem); margin: 0 0 12px; }
 }
 form { display: grid; gap: 14px; }
 label { display: grid; gap: 6px; font-weight: 700; }
-input[type="email"], select {
+input[type="email"], input[type="text"], select {
   font: inherit;
   width: 100%;
   max-width: 100%;

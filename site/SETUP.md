@@ -40,7 +40,7 @@ Until `formspreeId` is filled in, the live form stays visible and tells the visi
 The form collects only:
 
 - email
-- optional AUTH student answer
+- optional country
 - consent
 
 A hidden honeypot field is there for bots. It is not stored as a waitlist answer.
