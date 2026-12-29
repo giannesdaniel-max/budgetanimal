@@ -1,23 +1,49 @@
 # Budget Animal
 
-Budget Animal is a spending log for nights out, plus the ordinary stuff that still hits the same month. It only uses euros. I wanted something I could tap on a phone without opening a spreadsheet, so drinks starts selected and a chip price is one tap. Anything else is two taps: category, then amount. A note is optional. Leaving it blank does not block the save.
+Budget Animal is a spending log for nights out and the ordinary costs that land in the same month. It uses euros only. There is no account. You can tap a chip price without opening a spreadsheet: drinks starts selected, so a usual amount is one tap. Anything else is two taps, category then amount. A note is optional. Leaving it blank does not block the save.
 
-There are two looks: light is Peach & Pistachio, dark is Grape Soda. You can set a night limit and a month limit, and each category is either a night out or daily spending.
+There are two looks. Light is Peach & Pistachio. Dark is Grape Soda. You can set a night limit and a month limit. Each category is either a night out or daily spending.
+
+## Screenshots
+
+Home in the light theme, with the month total, pace, and category tiles:
+
+![Home, light theme](docs/screenshots/home-light.png)
+
+The same Home screen in the dark theme:
+
+![Home, dark theme](docs/screenshots/home-dark.png)
+
+History with search, night and daily filters, and a total for the current filter:
+
+![History, light theme](docs/screenshots/history-light.png)
+
+Categories, including night-out versus daily labels:
+
+![Categories, light theme](docs/screenshots/categories-light.png)
+
+Settings for language, appearance, limits, PIN, and encryption:
+
+![Settings, light theme](docs/screenshots/settings-light.png)
+
+A share card from last night. Percentages and a comment are on the card. Amounts are not:
+
+![Share card without euro amounts](docs/screenshots/share-card.png)
 
 ## Setup
 
 Python 3.10 or newer. 3.12 is the version this was tried on.
 
-macOS or Linux:
+### macOS or Linux
 
 ```bash
 cd budget-animal
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Windows PowerShell:
+### Windows PowerShell
 
 ```powershell
 cd budget-animal
@@ -35,7 +61,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ## Run
 
-Desktop window:
+Desktop window, on Windows, macOS, or Linux:
 
 ```bash
 flet run
@@ -94,7 +120,7 @@ From `budget-animal/`, with the virtual environment active:
 pytest
 ```
 
-## Where the money is saved
+## Privacy
 
 Expenses go to a JSON file on the computer that runs Python:
 
@@ -106,11 +132,15 @@ Set `XDG_DATA_HOME` to move that directory, or point `BUDGET_ANIMAL_STORE` at an
 BUDGET_ANIMAL_STORE=/tmp/expenses.json flet run
 ```
 
-Nothing is sent to a server. Storage goes through `BudgetRepository` in `budget_animal/repository.py`. A later Supabase implementation could replace that class without rewriting the screens. That is a possible next step. It is not in the app today.
+Nothing is sent to a server. There is no account, no analytics, and no crash reporter. Storage goes through `BudgetRepository` in `budget_animal/repository.py`.
+
+Share cards never show money. A 9:16 card can include the date, a title from the category mix, percentages, a comment, and the app name. Counters appear on it only if you tick Include counters at share time. The in-app recap still shows the night total, because that screen stays on the device.
 
 Opening an older file rewrites it as version 4. Writes are atomic, keep a `.bak` copy, and recover if the main JSON is damaged. Optional Fernet encryption and an optional PIN live beside the store. A version 1 round is placed on the night that contains its timestamp, using 06:00 only for that migration (02:15 still belongs to the previous evening). New rounds use the date chip. There is no night-end hour on new entries. Built-in nightlife categories (drinks, entry, taxi, and names like shots or club) become Night out. Food, other, and anything else become Daily. You can change the type later.
 
 On POSIX systems the store directory is mode `0700` and the files are `0600`. Windows ignores those modes.
+
+The privacy policy, terms, and support notes are in `docs/`. Settings can open the same files offline.
 
 ## Layout
 
@@ -164,6 +194,7 @@ budget-animal/
     DISTRIBUTION_GUIDE.md
     APP_STORE_CHECKLIST.md
     PLAY_STORE_CHECKLIST.md
+    screenshots/               # README screenshots
   tests/
 ```
 

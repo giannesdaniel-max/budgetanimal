@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import flet as ft
@@ -86,6 +87,7 @@ from budget_animal.theme import (
     SPACE_LG,
     SPACE_MD,
     SPACE_SM,
+    TAP_MIN,
     TYPE_BODY,
     TYPE_CAPTION,
     TYPE_DISPLAY,
@@ -179,6 +181,7 @@ class BudgetAnimalApp:
         self._busy_spinner: SpinningLogo | None = None
         self._busy_count = 0
         self._startup_spinner: SpinningLogo | None = None
+        self._encryption_status: str | None = None
 
     async def mount(self) -> None:
         self._apply_chrome()
@@ -258,6 +261,7 @@ class BudgetAnimalApp:
         page.bgcolor = self.p.bg
         page.fonts = {
             FONT_FAMILY: "fonts/Nunito-Regular.ttf",
+            f"{FONT_FAMILY} Bold": "fonts/Nunito-Bold.ttf",
         }
         page.padding = ft.Padding.all(0)
         page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
@@ -440,6 +444,7 @@ class BudgetAnimalApp:
             border=ft.Border.all(1, self.p.line),
             alignment=ft.Alignment.CENTER,
             ink=True,
+            tooltip=self._t("add"),
             on_click=self._add_custom,
             content=ft.Text(self._t("add"), size=TYPE_BODY, weight=ft.FontWeight.W_700, color=self.p.text),
         )
@@ -621,7 +626,9 @@ class BudgetAnimalApp:
         self._note_field = None
         settings = await self._ledger.settings()
         pin_on = self._pin.enabled()
-        enc = encryption_status(self.store_path)
+        if self._encryption_status is None:
+            self._encryption_status = encryption_status(self.store_path)
+        enc = self._encryption_status
         enc_label = self._t("encryption_on") if settings.encryption_enabled else self._t("encryption_off")
         consent_line = (
             f"{self._t('consent_recorded')}: {settings.consent_timestamp}"
@@ -1460,11 +1467,12 @@ class BudgetAnimalApp:
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Container(
-                        padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=14, vertical=12),
                         border_radius=ft.BorderRadius.all(16),
                         bgcolor=ft.Colors.with_opacity(0.22, self.p.primary),
-                        border=ft.Border.all(1, self.p.primary),
+                        border=ft.Border.all(1, self.p.focus),
                         ink=True,
+                        tooltip=label,
                         on_click=self._flip_date,
                         content=ft.Text(label, size=14, weight=ft.FontWeight.W_700, color=self.p.text),
                     ),
@@ -1495,11 +1503,12 @@ class BudgetAnimalApp:
         types = getattr(self, "_counter_cache", [])
         chips = [
             ft.Container(
-                padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                padding=ft.Padding.symmetric(horizontal=12, vertical=12),
                 border_radius=ft.BorderRadius.all(16),
                 bgcolor=self.p.surface,
                 border=ft.Border.all(1, self.p.line),
                 ink=True,
+                tooltip=f"{item.name} +1",
                 on_click=self._bump(item.id, night),
                 content=ft.Text(f"{item.emoji}  {item.name}  ×{count}  +1", size=13, color=self.p.text),
             )
@@ -1902,6 +1911,7 @@ class BudgetAnimalApp:
         today = date.today()
         can_next = (year, month) < (today.year, today.month)
         return ft.Row(
+            wrap=True,
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
@@ -2023,7 +2033,9 @@ class BudgetAnimalApp:
 
     def _split_row(self) -> ft.Control:
         return ft.Row(
+            wrap=True,
             spacing=8,
+            run_spacing=4,
             controls=[
                 ft.Text(self._t("split_bill"), size=12, color=self.p.muted),
                 self._text_button("÷2", self._split_amount(2)),
@@ -2156,15 +2168,16 @@ class BudgetAnimalApp:
         )
 
     def _new_category_tile(self) -> ft.Container:
+        label = self._t("new_category_tooltip")
         return ft.Container(
             width=104,
-            height=76,
+            padding=ft.Padding.symmetric(horizontal=6, vertical=10),
             border_radius=ft.BorderRadius.all(18),
             bgcolor=self.p.surface,
-            border=ft.Border.all(1, self.p.primary),
+            border=ft.Border.all(1, self.p.focus),
             alignment=ft.Alignment.CENTER,
             ink=True,
-            tooltip=self._t("new_category_tooltip"),
+            tooltip=label,
             on_click=self._open_new_from_home,
             content=ft.Column(
                 spacing=0,
@@ -2172,8 +2185,8 @@ class BudgetAnimalApp:
                 alignment=ft.MainAxisAlignment.CENTER,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Text("+", size=26, weight=ft.FontWeight.W_600, color=self.p.primary),
-                    ft.Text(self._t("new"), size=12, weight=ft.FontWeight.W_600, color=self.p.primary),
+                    ft.Text("+", size=26, weight=ft.FontWeight.W_600, color=self.p.primary_ink),
+                    ft.Text(self._t("new"), size=12, weight=ft.FontWeight.W_600, color=self.p.primary_ink),
                 ],
             ),
         )
@@ -2183,7 +2196,7 @@ class BudgetAnimalApp:
         accent = self.p.paint(category.color)
         return ft.Container(
             width=104,
-            height=76,
+            padding=ft.Padding.symmetric(horizontal=6, vertical=10),
             border_radius=ft.BorderRadius.all(18),
             bgcolor=ft.Colors.with_opacity(0.16, accent) if selected else self.p.surface,
             border=ft.Border.all(1.5 if selected else 1, accent if selected else self.p.line),
@@ -2203,6 +2216,7 @@ class BudgetAnimalApp:
                         size=12,
                         weight=ft.FontWeight.W_600,
                         color=self.p.text if selected else self.p.muted,
+                        text_align=ft.TextAlign.CENTER,
                     ),
                 ],
             ),
@@ -2217,6 +2231,7 @@ class BudgetAnimalApp:
             border=ft.Border.all(1, self.p.line),
             alignment=ft.Alignment.CENTER,
             ink=True,
+            tooltip=format_eur(euros * 100),
             on_click=self._bind_amount(euros),
             content=ft.Text(
                 format_eur(euros * 100),
@@ -2287,9 +2302,8 @@ class BudgetAnimalApp:
                         border_radius=ft.BorderRadius.all(8),
                     ),
                     ft.Text(format_eur(expense.amount_cents), size=TYPE_BODY, weight=ft.FontWeight.W_700, color=self.p.text),
-                    ft.IconButton(
+                    self._icon_button(
                         icon=ft.Icons.CLOSE,
-                        icon_size=18,
                         icon_color=self.p.muted,
                         tooltip=self._t("remove_named", name=name),
                         on_click=_remove,
@@ -2328,27 +2342,28 @@ class BudgetAnimalApp:
             ],
         )
         actions = ft.Row(
+            wrap=True,
             alignment=ft.MainAxisAlignment.END,
             controls=[
-                ft.IconButton(
+                self._icon_button(
                     icon=ft.Icons.KEYBOARD_ARROW_UP,
                     icon_color=self.p.muted if index == 0 else self.p.text,
                     on_click=self._move_category(category.id, -1),
                     tooltip=self._t("move_up"),
                 ),
-                ft.IconButton(
+                self._icon_button(
                     icon=ft.Icons.KEYBOARD_ARROW_DOWN,
                     icon_color=self.p.muted if index == count - 1 else self.p.text,
                     on_click=self._move_category(category.id, 1),
                     tooltip=self._t("move_down"),
                 ),
-                ft.IconButton(
+                self._icon_button(
                     icon=ft.Icons.EDIT,
-                    icon_color=self.p.primary,
+                    icon_color=self.p.primary_ink,
                     on_click=self._open_category(category),
                     tooltip=self._t("edit"),
                 ),
-                ft.IconButton(
+                self._icon_button(
                     icon=ft.Icons.DELETE_OUTLINE,
                     icon_color=self.p.negative,
                     on_click=self._remove_category(category.id),
@@ -2395,11 +2410,12 @@ class BudgetAnimalApp:
     def _edit_category_chip(self, category: SpendingCategory) -> ft.Container:
         selected = category.id == self._edit_category_id
         return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=12),
             border_radius=ft.BorderRadius.all(16),
             bgcolor=ft.Colors.with_opacity(0.16, self.p.paint(category.color)) if selected else self.p.surface,
             border=ft.Border.all(1.5 if selected else 1, self.p.paint(category.color) if selected else self.p.line),
             ink=True,
+            tooltip=category.name,
             on_click=self._pick_edit_category(category.id),
             content=ft.Text(f"{category.emoji}  {category.name}", size=13, color=self.p.text),
         )
@@ -2407,24 +2423,32 @@ class BudgetAnimalApp:
     def _swatch(self, color: str) -> ft.Container:
         stored = canonical_category_color(color)
         selected = stored == canonical_category_color(self._form_color)
+        index = COLOR_SWATCHES.index(stored) + 1 if stored in COLOR_SWATCHES else 0
+        label = self._t("swatch_named", n=index or stored)
         return ft.Container(
-            width=36,
-            height=36,
-            bgcolor=self.p.paint(stored),
-            border_radius=ft.BorderRadius.all(18),
-            border=ft.Border.all(3 if selected else 0, self.p.text),
+            width=TAP_MIN,
+            height=TAP_MIN,
+            alignment=ft.Alignment.CENTER,
             ink=True,
+            tooltip=label,
             on_click=self._pick_color(stored),
+            content=ft.Container(
+                width=36,
+                height=36,
+                bgcolor=self.p.paint(stored),
+                border_radius=ft.BorderRadius.all(18),
+                border=ft.Border.all(3 if selected else 0, self.p.text),
+            ),
         )
 
     def _choice_chip(self, label: str, *, selected: bool, on_click) -> ft.Container:
         return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=12, vertical=12),
-            height=44,
+            padding=ft.Padding.symmetric(horizontal=12, vertical=16),
             border_radius=ft.BorderRadius.all(16),
             bgcolor=ft.Colors.with_opacity(0.22, self.p.primary) if selected else self.p.surface,
-            border=ft.Border.all(1.5 if selected else 1, self.p.primary if selected else self.p.line),
+            border=ft.Border.all(1.5 if selected else 1, self.p.focus if selected else self.p.line),
             ink=True,
+            tooltip=label,
             on_click=on_click,
             content=ft.Text(label, size=13, weight=ft.FontWeight.W_600, color=self.p.text),
         )
@@ -2436,7 +2460,7 @@ class BudgetAnimalApp:
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=6,
                 controls=[
-                    ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=self.p.primary),
+                    ft.Icon(icon=ft.Icons.NIGHTLIFE, size=36, color=self.p.primary_ink),
                     ft.Text(self._t("nothing_logged"), size=18, weight=ft.FontWeight.W_700, color=self.p.text),
                     ft.Text(self._t("night_young"), size=13, color=self.p.muted),
                 ],
@@ -2493,9 +2517,27 @@ class BudgetAnimalApp:
             ),
         )
 
+    def _icon_button(self, *, icon, icon_color: str, tooltip: str, on_click) -> ft.Control:
+        return ft.Semantics(
+            label=tooltip,
+            button=True,
+            tooltip=tooltip,
+            content=ft.IconButton(
+                icon=icon,
+                icon_size=22,
+                icon_color=icon_color,
+                width=TAP_MIN,
+                height=TAP_MIN,
+                tooltip=tooltip,
+                on_click=on_click,
+            ),
+        )
+
     def _text_button(self, label: str, on_click) -> ft.TextButton:
         return ft.TextButton(
             content=ft.Text(label, size=TYPE_SMALL, weight=ft.FontWeight.W_600, color=self.p.link),
+            height=TAP_MIN,
+            tooltip=label,
             on_click=on_click,
         )
 
@@ -2506,7 +2548,7 @@ class BudgetAnimalApp:
             filled=True,
             bgcolor=self.p.surface,
             color=self.p.text,
-            cursor_color=self.p.primary,
+            cursor_color=self.p.focus,
             border={
                 ft.ControlState.DEFAULT: ft.OutlineInputBorder(
                     border_radius=radius,
@@ -2514,7 +2556,7 @@ class BudgetAnimalApp:
                 ),
                 ft.ControlState.FOCUSED: ft.OutlineInputBorder(
                     border_radius=radius,
-                    side=ft.BorderSide(width=1.5, color=self.p.primary),
+                    side=ft.BorderSide(width=1.5, color=self.p.focus),
                 ),
             },
             hint_style=ft.TextStyle(color=self.p.muted, size=15),
@@ -2696,7 +2738,7 @@ class BudgetAnimalApp:
             )
         return chips
 
-    async def _fill_history_results(self) -> None:
+    async def _fill_history_results(self, *, refresh_chips: bool = True) -> None:
         if self._history_results is None or self._history_summary is None:
             return
         expenses = await self._ledger.expenses()
@@ -2736,7 +2778,7 @@ class BudgetAnimalApp:
             if has_more:
                 controls.append(self._text_button(self._t("load_more"), self._load_more_history))
         self._history_results.controls = controls
-        if self._history_chips is not None:
+        if refresh_chips and self._history_chips is not None:
             self._history_chips.controls = self._history_chip_controls(expenses)
 
     def _on_history_search(self, event: ft.Event[ft.TextField]) -> None:
@@ -2744,7 +2786,7 @@ class BudgetAnimalApp:
         self._history_limit = HISTORY_PAGE_SIZE
 
         async def _refresh() -> None:
-            await self._fill_history_results()
+            await self._fill_history_results(refresh_chips=False)
             self.page.update()
 
         self.page.run_task(_refresh)
@@ -2793,6 +2835,7 @@ class BudgetAnimalApp:
             self._show_busy()
             try:
                 await self._patch_settings(encryption_enabled=enabled)
+                self._encryption_status = None
                 await self._show_settings()
             finally:
                 self._hide_busy()
@@ -3190,6 +3233,7 @@ class BudgetAnimalApp:
             bgcolor=self.p.primary,
             alignment=ft.Alignment.CENTER,
             ink=True,
+            tooltip=self._t("add_expense"),
             on_click=self._focus_add_expense,
             content=ft.Text(self._t("add_expense"), size=16, weight=ft.FontWeight.W_700, color=self.p.on_primary),
         )
@@ -3345,32 +3389,36 @@ class BudgetAnimalApp:
         self.page.update()
 
 
-def _doc_text(filename: str, language: str) -> str:
+@lru_cache(maxsize=16)
+def _read_doc(filename: str) -> str | None:
     path = Path(__file__).resolve().parent.parent / "docs" / filename
     try:
-        text = path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8")
     except OSError:
-        return t(language, "doc_missing")
+        return None
+
+
+def _split_doc(text: str, language: str) -> str:
     if language == "el" and "## Ελληνικά" in text:
         return text.split("## Ελληνικά", 1)[1].strip()
     if "## English" in text:
         english = text.split("## English", 1)[1]
         return english.split("## Ελληνικά", 1)[0].strip()
     return text
+
+
+def _doc_text(filename: str, language: str) -> str:
+    text = _read_doc(filename)
+    if text is None:
+        return t(language, "doc_missing")
+    return _split_doc(text, language)
 
 
 def _privacy_text(language: str) -> str:
-    path = Path(__file__).resolve().parent.parent / "docs" / "PRIVACY_POLICY.md"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
+    text = _read_doc("PRIVACY_POLICY.md")
+    if text is None:
         return t(language, "privacy_fallback")
-    if language == "el" and "## Ελληνικά" in text:
-        return text.split("## Ελληνικά", 1)[1].strip()
-    if "## English" in text:
-        english = text.split("## English", 1)[1]
-        return english.split("## Ελληνικά", 1)[0].strip()
-    return text
+    return _split_doc(text, language)
 
 
 def _amount_text(cents: int) -> str:

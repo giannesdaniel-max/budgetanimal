@@ -1,34 +1,76 @@
 ﻿# Budget Animal
 
-This repository holds Budget Animal, a small spending log in `budget-animal/`.
+Budget Animal is a spending log for nights out and everyday costs. Amounts are in euros. There is no account and no server. The screens are in English and Greek.
 
-Budget Animal is a local euro log for nights out and everyday spending. There is no account and no server. The screens are in English and Greek. Setup, tests, and where the data file lives are written up in [`budget-animal/README.md`](budget-animal/README.md).
+The app lives in [`budget-animal/`](budget-animal/). Setup, tests, and the data-file location are in [`budget-animal/README.md`](budget-animal/README.md).
 
-## What is in here
+## What it does
 
-```
-budget-animal/     the app, tests, and docs
-.github/           pytest + pip-audit workflow, and Dependabot for the requirements file
-.gitignore         keeps local stores, keys, PIN files, cards, and .env files out of git
-LICENSE            MIT
-```
+Home shows the month total, a comparison with the month before, optional limits, and a short way to log an expense. Drinks starts selected, so a chip price is one tap. Other categories take a category tap, then an amount. A note is optional.
 
-## Quick start
+Plans holds a night limit (night-out categories only) and a month limit (everything). Categories can be marked Night out or Daily. History can be searched and filtered. Settings holds language, light or dark appearance, PIN, encryption, export, restore, and delete-all.
+
+Light is Peach & Pistachio. Dark is Grape Soda.
+
+Last night recap can build a share card. The card shows percentages and a comment. It never shows euro amounts.
+
+## Screenshots
+
+Home, light:
+
+![Home screen in the light Peach and Pistachio theme](budget-animal/docs/screenshots/home-light.png)
+
+Home, dark:
+
+![Home screen in the dark Grape Soda theme](budget-animal/docs/screenshots/home-dark.png)
+
+History:
+
+![History list with search and filters](budget-animal/docs/screenshots/history-light.png)
+
+Share card (no amounts):
+
+![Share card with category percentages and no euro amounts](budget-animal/docs/screenshots/share-card.png)
+
+## Run it
 
 Python 3.10 or newer. The app was tried on 3.12.
 
+macOS or Linux:
+
 ```bash
 cd budget-animal
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 flet run
 ```
 
-On Windows PowerShell, use `py -3.12 -m venv .venv` and `.venv\Scripts\Activate.ps1` instead of the Unix activate line. The Budget Animal README has the full Windows steps, including the taskbar shortcut.
+Windows PowerShell:
 
-## Notes for anyone reading the code
+```powershell
+cd budget-animal
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+flet run
+```
 
-The local JSON store, the night-versus-daily split, and the privacy bits are the parts worth opening first: optional PIN, optional encryption, export, restore, and typed delete-all. Those live under `budget-animal/budget_animal/`. The privacy policy and the short GDPR processing record are in `budget-animal/docs/`.
+`flet run --web` opens the same app in a browser. The longer Windows notes, including a taskbar shortcut, are in the Budget Animal README.
+
+## Privacy
+
+The expense file stays on the computer or phone that runs the app. Nothing is uploaded. Optional PIN and optional encryption stay on that device too.
+
+Share cards never show amounts, `€`, or `EUR`. The in-app recap still shows the night total, because that screen stays on the device.
+
+## Repository layout
+
+```
+budget-animal/     the app, tests, screenshots, and docs
+.github/           pytest + pip-audit workflow, and Dependabot
+.gitignore         keeps local stores, keys, PIN files, cards, and .env files out of git
+LICENSE            MIT
+```
 
 Local expense files, backups, cards, and secrets are gitignored. They should stay on the machine that ran the app.

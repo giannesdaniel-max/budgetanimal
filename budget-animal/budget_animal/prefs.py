@@ -36,5 +36,10 @@ def save_ui_prefs(store_path: Path, **changes: str) -> dict[str, str]:
         current["theme"] = resolve_mode(changes["theme"])
     path = ui_prefs_path(store_path)
     blob = json.dumps(current, indent=2) + "\n"
+    try:
+        if path.read_text(encoding="utf-8") == blob:
+            return current
+    except OSError:
+        pass
     atomic_write_bytes(path, blob.encode("utf-8"))
     return current
