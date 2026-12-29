@@ -14,7 +14,13 @@ from uuid import uuid4
 
 from budget_animal.errors import ExpenseError
 from budget_animal.kinds import DAILY, NIGHT, infer_kind
-from budget_animal.sanitize import reject_non_finite, sanitize_optional_text, sanitize_text
+from budget_animal.sanitize import (
+    MAX_COUNTER_COUNT,
+    reject_non_finite,
+    sanitize_optional_text,
+    sanitize_text,
+    validate_record_id,
+)
 from budget_animal.theme import CANONICAL_SWATCHES, canonical_category_color
 
 # A single night out can be expensive, but a six-figure typo should not stick.
@@ -96,9 +102,7 @@ def new_category(
     color = canonical_category_color(color)
     if isinstance(position, bool) or not isinstance(position, int) or position < 0:
         raise ExpenseError("Category order is invalid.")
-    key = (category_id or str(uuid4())).strip()
-    if not key:
-        raise ExpenseError("Category id is missing.")
+    key = validate_record_id(category_id or str(uuid4()), empty_error="Category id is missing.")
     resolved = kind or infer_kind(key, cleaned)
     if resolved not in {NIGHT, DAILY}:
         raise ExpenseError("Pick night or daily.")
@@ -226,9 +230,7 @@ def new_counter_type(
     icon = emoji.strip()
     if not icon or len(icon) > MAX_EMOJI_LENGTH:
         raise ExpenseError("Add an emoji.")
-    key = (counter_id or str(uuid4())).strip()
-    if not key:
-        raise ExpenseError("Counter id is missing.")
+    key = validate_record_id(counter_id or str(uuid4()), empty_error="Counter id is missing.")
     return CounterType(id=key, name=cleaned, emoji=icon, position=position, updated_at=utc_now_iso())
 
 
@@ -273,9 +275,11 @@ def counter_entry_from_mapping(data: object) -> CounterEntry:
         count = data["count"]
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise ExpenseError("Counter count is invalid.")
+        if count > MAX_COUNTER_COUNT:
+            raise ExpenseError("Counter count is too large.")
         return CounterEntry(
-            id=str(data["id"]),
-            counter_id=str(data["counter_id"]),
+            id=validate_record_id(str(data["id"])),
+            counter_id=validate_record_id(str(data["counter_id"])),
             night=date.fromisoformat(str(data["night_date"])),
             count=count,
             updated_at=_optional_iso(data.get("updated_at")),
@@ -345,9 +349,10 @@ def new_recurring_expense(
         raise ExpenseError("Amount is too large.")
     if not isinstance(category_id, str) or not category_id.strip():
         raise ExpenseError("Pick a category.")
-    key = (recurring_id or str(uuid4())).strip()
-    if not key:
-        raise ExpenseError("Recurring expense id is missing.")
+    category_key = validate_record_id(category_id, empty_error="Pick a category.")
+    key = validate_record_id(
+        recurring_id or str(uuid4()), empty_error="Recurring expense id is missing."
+    )
     month = None
     if last_logged_month:
         text = str(last_logged_month).strip()
@@ -362,7 +367,7 @@ def new_recurring_expense(
         id=key,
         name=cleaned,
         amount_cents=amount_cents,
-        category_id=category_id.strip(),
+        category_id=category_key,
         note=sanitize_optional_text(note, max_length=MAX_NOTE_LENGTH),
         last_logged_month=month,
         updated_at=updated_at or utc_now_iso(),
@@ -396,7 +401,7 @@ def night_plan_from_mapping(data: object) -> NightPlan:
     limit = _optional_limit(data.get("limit_cents"), "Night plan")
     if limit is None:
         raise ExpenseError("Night plan needs an amount.")
-    plan_id = str(data.get("id") or f"plan-{night.isoformat()}")
+    plan_id = validate_record_id(str(data.get("id") or f"plan-{night.isoformat()}"))
     return NightPlan(
         night=night,
         limit_cents=limit,
@@ -471,12 +476,11 @@ def new_expense(
         raise ExpenseError("Amount is too large.")
     if not isinstance(category_id, str) or not category_id.strip():
         raise ExpenseError("Pick a category.")
+    category_key = validate_record_id(category_id, empty_error="Pick a category.")
 
     cleaned_note = sanitize_optional_text(note, max_length=MAX_NOTE_LENGTH)
 
-    expense_key = (expense_id or str(uuid4())).strip()
-    if not expense_key:
-        raise ExpenseError("Expense id is missing.")
+    expense_key = validate_record_id(expense_id or str(uuid4()), empty_error="Expense id is missing.")
 
     when = datetime.now(timezone.utc) if created_at is None else created_at
     if when.tzinfo is None:
@@ -498,7 +502,7 @@ def new_expense(
     return Expense(
         id=expense_key,
         amount_cents=amount_cents,
-        category_id=category_id.strip(),
+        category_id=category_key,
         note=cleaned_note,
         created_at=when,
         night_date=evening,

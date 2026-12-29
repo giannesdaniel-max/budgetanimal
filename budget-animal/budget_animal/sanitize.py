@@ -10,6 +10,8 @@ from budget_animal.errors import ExpenseError
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_RECORD_ID = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
+MAX_COUNTER_COUNT = 100_000
 
 
 def sanitize_text(value: str, *, max_length: int, empty_error: str) -> str:
@@ -51,6 +53,19 @@ def reject_non_finite(raw: str) -> None:
         return
     if not math.isfinite(number):
         raise ExpenseError("Enter an amount like 12.50.")
+
+
+def validate_record_id(value: object, *, empty_error: str = "Record id is missing.") -> str:
+    """Keep stored ids short and free of path or control characters."""
+
+    if not isinstance(value, str):
+        raise ExpenseError(empty_error)
+    cleaned = value.strip()
+    if not cleaned:
+        raise ExpenseError(empty_error)
+    if _RECORD_ID.fullmatch(cleaned) is None:
+        raise ExpenseError("Record id is invalid.")
+    return cleaned
 
 
 def csv_safe_cell(value: object) -> str:

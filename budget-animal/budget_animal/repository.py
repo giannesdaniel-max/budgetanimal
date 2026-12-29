@@ -45,6 +45,7 @@ from budget_animal.safe_log import safe_warning
 from budget_animal.storage import atomic_write_bytes, copy_backup, ensure_private_dir, restrict_file
 
 STORE_VERSION = 4
+MAX_STORE_BYTES = 3_000_000
 
 
 class RepositoryError(Exception):
@@ -342,9 +343,15 @@ class JsonFileBudgetRepository:
         self.recovery_notice = None
 
     def _wipe_files(self) -> None:
-        from budget_animal.crypto import delete_key
-        from budget_animal.paths import ui_prefs_path
-        from budget_animal.pin import PinStore
+        from budget_animal.crypto import delete_key, key_file_path
+        from budget_animal.paths import (
+            cards_dir,
+            cloud_session_path,
+            crash_log_path,
+            exports_dir,
+            ui_prefs_path,
+        )
+        from budget_animal.pin import PinStore, pin_sidecar_path
 
         for candidate in (
             self.path,
@@ -352,11 +359,17 @@ class JsonFileBudgetRepository:
             self.path.with_name(self.path.name + ".tmp"),
             self.path.with_name(self.path.name + ".corrupt"),
             ui_prefs_path(self.path),
+            key_file_path(self.path),
+            pin_sidecar_path(self.path),
+            crash_log_path(self.path),
+            cloud_session_path(self.path),
         ):
             try:
                 candidate.unlink(missing_ok=True)
             except OSError:
                 pass
+        _wipe_tree(exports_dir(self.path))
+        _wipe_tree(cards_dir(self.path))
         PinStore(self.path).clear()
         delete_key(self.path)
 
@@ -460,6 +473,12 @@ def parse_budget_payload(payload: dict) -> BudgetDocument:
 
 
 def _read_one(path: Path, *, tz: tzinfo, source: str) -> tuple[BudgetDocument, bool, str | None]:
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return empty_document(), False, f"Couldn't read the {source} file."
+    if size > MAX_STORE_BYTES:
+        return empty_document(), False, f"The {source} file is too large."
     try:
         raw = path.read_bytes()
     except OSError:
@@ -756,6 +775,21 @@ def _replace(
         counter_entries=document.counter_entries if counter_entries is None else counter_entries,
         recurring=document.recurring if recurring is None else recurring,
     )
+
+
+def _wipe_tree(directory: Path) -> None:
+    if not directory.exists() or not directory.is_dir():
+        return
+    for child in directory.iterdir():
+        try:
+            if child.is_file() or child.is_symlink():
+                child.unlink(missing_ok=True)
+        except OSError:
+            pass
+    try:
+        directory.rmdir()
+    except OSError:
+        pass
 
 
 def _add_expense(document: BudgetDocument, expense: Expense) -> BudgetDocument:

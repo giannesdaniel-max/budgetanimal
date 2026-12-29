@@ -27,9 +27,9 @@ This writes the store icon, Play 512 icon, adaptive foreground, favicon, splash,
 
 The store listings need public URLs. Publish these files as static pages:
 
-- `docs/PRIVACY_POLICY.md`
-- `docs/TERMS_OF_USE.md`
-- `docs/SUPPORT.md`
+- `docs/PRIVACY_POLICY.md` or `docs/privacy.html`
+- `docs/TERMS_OF_USE.md` or `docs/terms.html`
+- `docs/SUPPORT.md` or `docs/support.html`
 
 GitHub Pages: commit the rendered HTML or Markdown to a `gh-pages` branch and point the store listing at those URLs.
 
