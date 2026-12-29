@@ -6,7 +6,8 @@ Budget Animal works offline. There is no login.
 
 **FAQ**
 - Where is my data? On this device, in the local store.
-- How do I export? Settings → Export my data.
+- How do I export? Settings → Export my data, or Export expenses CSV.
+- How do I import a bank CSV? Settings → Import CSV. Map the columns, check the preview, then import. Daily rows stay off the night total unless you mark them.
 - How do I delete everything? Settings → Delete all data, then type `DELETE` or `ΔΙΑΓΡΑΦΗ`.
 - I forgot my PIN. The PIN cannot be recovered. On the lock screen tap Forgot PIN and erase local data with the typed confirmation.
 - Counters stay off until you consent. Withdraw consent in Settings.
@@ -24,7 +25,8 @@ Open an issue on the GitHub repository that ships this app. There is no separate
 
 **Συχνές ερωτήσεις**
 - Πού είναι τα δεδομένα; Σε αυτή τη συσκευή, στο τοπικό αρχείο.
-- Πώς κάνω εξαγωγή; Ρυθμίσεις → Εξαγωγή δεδομένων.
+- Πώς κάνω εξαγωγή; Ρυθμίσεις → Εξαγωγή δεδομένων ή Εξαγωγή εξόδων CSV.
+- Πώς εισάγω CSV τράπεζας; Ρυθμίσεις → Εισαγωγή CSV. Αντιστοίχισε στήλες, έλεγξε την προεπισκόπηση και εισήγαγε. Οι καθημερινές γραμμές μένουν εκτός νύχτας εκτός αν τις σημειώσεις.
 - Πώς διαγράφω τα πάντα; Ρυθμίσεις → Διαγραφή όλων και μετά `DELETE` ή `ΔΙΑΓΡΑΦΗ`.
 - Ξέχασα το PIN. Δεν ανακτάται. Στην οθόνη κλειδώματος πάτα Ξέχασες το PIN και διέγραψε τα τοπικά δεδομένα με την επιβεβαίωση.
 - Οι μετρητές μένουν κλειστοί μέχρι να συναινέσεις. Η απόσυρση γίνεται από τις Ρυθμίσεις.

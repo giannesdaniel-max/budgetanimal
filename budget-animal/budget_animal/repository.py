@@ -343,6 +343,7 @@ class JsonFileBudgetRepository:
 
     def _wipe_files(self) -> None:
         from budget_animal.crypto import delete_key
+        from budget_animal.csv_rules import import_rules_path
         from budget_animal.paths import ui_prefs_path
         from budget_animal.pin import PinStore
 
@@ -352,6 +353,7 @@ class JsonFileBudgetRepository:
             self.path.with_name(self.path.name + ".tmp"),
             self.path.with_name(self.path.name + ".corrupt"),
             ui_prefs_path(self.path),
+            import_rules_path(self.path),
         ):
             try:
                 candidate.unlink(missing_ok=True)
