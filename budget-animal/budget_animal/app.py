@@ -233,7 +233,7 @@ class BudgetAnimalApp:
         elif settings.comment_language == "el":
             self._lang = "el"
         else:
-            self._lang = self._browser_language
+            self._lang = await self._detect_first_launch_language()
         launch_theme = self._launch_theme()
         self._mode = launch_theme or prefs["theme"]
         self.p = palette_for(self._mode)
@@ -2842,16 +2842,22 @@ class BudgetAnimalApp:
         return None
 
     def _read_browser_language(self) -> str:
+        return detect_device_language(use_os=not bool(getattr(self.page, "web", False)))
+
+    async def _detect_first_launch_language(self) -> str:
         tags: list[object] = []
         launch = self._launch_blob()
         if "lang=el" in launch or "locale=el" in launch:
             tags.append("el")
         elif "lang=en" in launch or "locale=en" in launch:
             tags.append("en")
-        config = getattr(self.page, "locale_configuration", None)
-        current = getattr(config, "current_locale", None) if config is not None else None
-        if current is not None:
-            tags.append(getattr(current, "language_code", None))
+        try:
+            info = await self.page.get_device_info()
+        except Exception:
+            info = None
+        locales = getattr(info, "locales", None) or []
+        for item in locales:
+            tags.append(getattr(item, "language_code", None) or str(item))
         return detect_device_language(*tags, use_os=not self._is_web())
 
     def _launch_theme(self) -> str | None:
