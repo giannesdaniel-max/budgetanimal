@@ -218,6 +218,7 @@ class JsonFileBudgetRepository:
         self.path = Path(path)
         self._tz = tz or datetime.now().astimezone().tzinfo or timezone.utc
         self._document: BudgetDocument | None = None
+        self._sorted_expenses: list[Expense] | None = None
         self._lock = asyncio.Lock()
         self.recovery_notice: str | None = None
         self._encrypt = False
@@ -233,7 +234,9 @@ class JsonFileBudgetRepository:
 
     async def list_expenses(self) -> list[Expense]:
         document = await self._read()
-        return newest_first(document.expenses)
+        if self._sorted_expenses is None:
+            self._sorted_expenses = newest_first(document.expenses)
+        return list(self._sorted_expenses)
 
     async def add_expense(self, expense: Expense) -> None:
         await self._mutate(lambda document: _add_expense(document, expense))
@@ -302,6 +305,7 @@ class JsonFileBudgetRepository:
         async with self._lock:
             await asyncio.to_thread(self._wipe_files)
             self._document = empty_document()
+            self._sorted_expenses = None
             self.recovery_notice = None
             self._encrypt = False
 
@@ -327,6 +331,7 @@ class JsonFileBudgetRepository:
                 except RepositoryError:
                     safe_warning("Recovered the store in memory only.")
             self._document = loaded
+            self._sorted_expenses = None
         return self._document
 
     def _apply(self, updater: Callable[[BudgetDocument], BudgetDocument]) -> None:
@@ -334,11 +339,13 @@ class JsonFileBudgetRepository:
         self._encrypt = bool(updated.settings.encryption_enabled)
         write_budget_file(self.path, updated, encrypt=self._encrypt)
         self._document = updated
+        self._sorted_expenses = None
 
     def _replace_document(self, document: BudgetDocument) -> None:
         self._encrypt = bool(document.settings.encryption_enabled)
         write_budget_file(self.path, document, encrypt=self._encrypt)
         self._document = document
+        self._sorted_expenses = None
         self.recovery_notice = None
 
     def _wipe_files(self) -> None:
@@ -515,10 +522,13 @@ def _decode_store_bytes(path: Path, raw: bytes) -> str:
 
 
 def _file_is_encrypted(path: Path) -> bool:
-    from budget_animal.crypto import is_encrypted_blob
+    from budget_animal.crypto import MAGIC, is_encrypted_blob
 
     try:
-        return path.exists() and is_encrypted_blob(path.read_bytes())
+        if not path.exists():
+            return False
+        with path.open("rb") as handle:
+            return is_encrypted_blob(handle.read(len(MAGIC)))
     except OSError:
         return False
 

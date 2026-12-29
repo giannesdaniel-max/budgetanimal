@@ -116,6 +116,8 @@ class Palette:
     nav: str
     track: str
     category: tuple[str, ...]
+    primary_ink: str
+    focus: str
 
     @property
     def swatches(self) -> tuple[str, ...]:
@@ -147,16 +149,18 @@ LIGHT_PALETTE = Palette(
     raised="#F3D6BC",
     line="#E2C3A6",
     text="#2A2233",
-    muted="#6F6478",
+    muted="#665C6E",
     primary="#9EDC8A",
     on_primary="#1B2A12",
     accent="#FF7A59",
-    positive="#1F8A5B",
-    warning="#B86E00",
-    negative="#D63A52",
+    positive="#196E49",
+    warning="#885100",
+    negative="#AF3043",
     nav="#F6DCC4",
     track="#E8CDB4",
     category=LIGHT_CATEGORY_COLORS,
+    primary_ink="#2F6B28",
+    focus="#2F6B28",
 )
 
 DARK_PALETTE = Palette(
@@ -176,6 +180,8 @@ DARK_PALETTE = Palette(
     nav="#1C1626",
     track="#3B2F4A",
     category=DARK_CATEGORY_COLORS,
+    primary_ink="#C9E887",
+    focus="#C9E887",
 )
 
 
@@ -203,6 +209,28 @@ RADIUS_SM = 12
 RADIUS_MD = 16
 RADIUS_LG = 20
 FONT_FAMILY = "Nunito"
+TAP_MIN = 44
+
+
+def _channel(value: int) -> float:
+    scaled = value / 255
+    if scaled <= 0.04045:
+        return scaled / 12.92
+    return ((scaled + 0.055) / 1.055) ** 2.4
+
+
+def relative_luminance(color: str) -> float:
+    raw = normalize_hex(color).removeprefix("#")
+    red, green, blue = int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
+    return 0.2126 * _channel(red) + 0.7152 * _channel(green) + 0.0722 * _channel(blue)
+
+
+def contrast_ratio(foreground: str, background: str) -> float:
+    """WCAG contrast ratio between two hex colors."""
+
+    lighter = max(relative_luminance(foreground), relative_luminance(background))
+    darker = min(relative_luminance(foreground), relative_luminance(background))
+    return (lighter + 0.05) / (darker + 0.05)
 
 
 def app_theme(palette: Palette) -> ft.Theme:
@@ -232,6 +260,7 @@ def app_theme(palette: Palette) -> ft.Theme:
                 weight=ft.FontWeight.W_600,
                 letter_spacing=0,
                 font_family=FONT_FAMILY,
+                color=palette.text,
             ),
         ),
     )
