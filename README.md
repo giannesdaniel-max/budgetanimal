@@ -8,7 +8,8 @@ Budget Animal is a local euro log for nights out and everyday spending. There is
 
 ```
 budget-animal/     the app, tests, and docs
-.github/           pytest + pip-audit workflow, and Dependabot for the requirements file
+site/              static landing page, waitlist form, privacy policy, and terms
+.github/           pytest + pip-audit workflow, Pages deploy, and Dependabot for the requirements file
 .gitignore         keeps local stores, keys, PIN files, cards, and .env files out of git
 LICENSE            MIT
 ```
@@ -29,6 +30,6 @@ On Windows PowerShell, use `py -3.12 -m venv .venv` and `.venv\Scripts\Activate.
 
 ## Notes for anyone reading the code
 
-The local JSON store, the night-versus-daily split, and the privacy bits are the parts worth opening first: optional PIN, optional encryption, export, restore, and typed delete-all. Those live under `budget-animal/budget_animal/`. The privacy policy and the short GDPR processing record are in `budget-animal/docs/`.
+The local JSON store, the night-versus-daily split, and the privacy bits are the parts worth opening first: optional PIN, optional encryption, export, restore, and typed delete-all. Those live under `budget-animal/budget_animal/`. The privacy policy and the short GDPR processing record are in `budget-animal/docs/`. The public landing page, waitlist, and store privacy URL are in `site/`. Setup for GitHub Pages and Formspree is in [`site/SETUP.md`](site/SETUP.md).
 
 Local expense files, backups, cards, and secrets are gitignored. They should stay on the machine that ran the app.
