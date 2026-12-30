@@ -2,7 +2,7 @@
 
 ## English
 
-Budget Animal works offline. There is no login.
+Budget Animal works offline. There is no login unless the person who hosts the app turns on optional cloud sync.
 
 **FAQ**
 - Where is my data? On this device, in the local store.
@@ -20,7 +20,7 @@ Open an issue on the GitHub repository that ships this app. There is no separate
 
 ## Ελληνικά
 
-Το Budget Animal δουλεύει εκτός σύνδεσης. Δεν υπάρχει σύνδεση λογαριασμού.
+Το Budget Animal δουλεύει εκτός σύνδεσης. Δεν υπάρχει σύνδεση λογαριασμού, εκτός αν όποιος φιλοξενεί την εφαρμογή ανοίξει τον προαιρετικό συγχρονισμό.
 
 **Συχνές ερωτήσεις**
 - Πού είναι τα δεδομένα; Σε αυτή τη συσκευή, στο τοπικό αρχείο.

@@ -2,7 +2,7 @@
 
 This repository holds Budget Animal, a small spending log in `budget-animal/`.
 
-Budget Animal is a local euro log for nights out and everyday spending. There is no account and no server. The screens are in English and Greek. Setup, tests, and where the data file lives are written up in [`budget-animal/README.md`](budget-animal/README.md).
+Budget Animal is a local euro log for nights out and everyday spending. The default app has no account and no server. Optional cloud sync stays off unless it is configured. The screens are in English and Greek. Setup, tests, and where the data file lives are written up in [`budget-animal/README.md`](budget-animal/README.md). Launch notes are in [`budget-animal/docs/LAUNCH.md`](budget-animal/docs/LAUNCH.md).
 
 ## What is in here
 
