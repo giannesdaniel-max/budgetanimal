@@ -24,6 +24,7 @@ from budget_animal.models import (
     parse_limit_to_cents,
     utc_now_iso,
 )
+from budget_animal.sanitize import MAX_COUNTER_COUNT
 from budget_animal.months import month_end, month_key, previous_month
 from budget_animal.pacing import PaceSnapshot, category_share, month_pace
 from budget_animal.repository import BudgetDocument, BudgetRepository, document_payload
@@ -463,6 +464,8 @@ class Ledger:
             count = 1
         else:
             count = found.count + 1
+            if count > MAX_COUNTER_COUNT:
+                raise ExpenseError("Counter count is too large.")
             entries = [
                 replace(item, count=count, updated_at=utc_now_iso()) if item.id == found.id else item
                 for item in entries

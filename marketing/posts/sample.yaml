@@ -1,0 +1,315 @@
+# Ten ready posts in English. Edit the text, then run: python generate.py
+defaults:
+  language: en
+  theme: light
+  formats: [carousel, story]
+
+posts:
+  - id: 01-sunday-morning
+    title: Sunday morning after Saturday
+    theme: light
+    caption: |
+      Sunday. Head still on the pillow. Wallet already gone.
+      Saturday happened. The card machine remembers more than you do.
+      One tap in Budget Animal and it is logged. No spreadsheet at 3am.
+      #nightout #budget #BudgetAnimal
+    slides:
+      - template: hook
+        kicker: Sunday
+        headline: Sunday morning and Saturday is a blur.
+        sub: You remember the song. The till does not care.
+      - template: tip
+        number: "1"
+        kicker: At the bar
+        headline: Log it before you leave.
+        body: Drinks is already selected. Tap the amount. Done.
+      - template: night_recap
+        date: Sat 13 Dec
+        title: Night-out mix
+        comment: Most of this night sat in one category. The month noticed.
+        slices:
+          - name: Drinks
+            percent: 62
+          - name: Entry
+            percent: 18
+          - name: Taxi
+            percent: 20
+      - template: cta
+        kicker: Budget Animal
+        headline: Post the night. Keep the amount off the story.
+        body: The card shows percentages. The euros stay on your phone.
+        button: see the profile
+        note: No account. Stays on the device.
+
+  - id: 02-ride-home
+    title: The ride home
+    theme: dark
+    caption: |
+      You said you would take the last train. Then it is 3:30 and the last train is a rumour.
+      The ride home is not a plot twist. It is a line in the budget.
+      #nightout #BudgetAnimal
+    slides:
+      - template: hook
+        kicker: "03:28"
+        headline: The ride home was never a surprise.
+        sub: You just left it for the morning.
+      - template: tip
+        number: "2"
+        kicker: Before you go
+        headline: Put the ride home in the night plan.
+        body: The night limit counts drinks, entry, and taxi. Groceries stay out of it.
+      - template: night_recap
+        date: Fri 12 Dec
+        title: The ride home
+        comment: The ride home was a planned cost, not a surprise plot twist.
+        slices:
+          - name: Taxi
+            percent: 46
+          - name: Drinks
+            percent: 34
+          - name: Entry
+            percent: 20
+      - template: cta
+        headline: Open it before anyone says one more.
+        body: Budget Animal. For the night out, and for the month after.
+        button: on the profile
+
+  - id: 03-just-one
+    title: Just one drink
+    theme: light
+    caption: |
+      "Just one drink" is the most expensive joke of the week.
+      You do not need a lecture. You need to log it while you still remember.
+      #goingout #BudgetAnimal
+    slides:
+      - template: hook
+        kicker: going out
+        headline: "Just one drink. Then the bill arrived."
+        sub: Nobody says three drinks and a taxi. You say that later, into the pillow.
+      - template: tip
+        number: "3"
+        kicker: One tap
+        headline: 5, 8, and 10 are already buttons.
+        body: No notes app. No typing the bar name. Tap.
+      - template: tip
+        number: "4"
+        kicker: Optional
+        headline: The note can stay empty.
+        body: Write the street if you want. Leave it blank and it still saves.
+      - template: cta
+        headline: Less theatre. More of a log.
+        body: For when the group says they will sort it later.
+        button: Budget Animal
+
+  - id: 04-card-no-amounts
+    title: Share card with no amounts
+    theme: dark
+    caption: |
+      You want to post the night. You do not want Instagram to see what left the account.
+      The card has a date, a title, and percentages. No euros.
+      #BudgetAnimal #nightout
+    slides:
+      - template: hook
+        kicker: story
+        headline: Post the night. Keep the euros to yourself.
+        sub: The share card hides amounts on purpose.
+      - template: night_recap
+        date: Sat 6 Dec
+        title: Full circuit
+        comment: The percentages are a mirror, not a score.
+        slices:
+          - name: Drinks
+            percent: 41
+          - name: Entry
+            percent: 27
+          - name: Taxi
+            percent: 32
+      - template: tip
+        number: "5"
+        kicker: After share
+        headline: On a phone, the share sheet opens.
+        body: On a computer it saves a picture. Either way, no amounts.
+      - template: cta
+        headline: A recap of the night. Without the till in the middle.
+        body: Date, a title from the mix, percentages. Nothing else.
+        button: see the card
+
+  - id: 05-rent-and-saturday
+    title: Rent and Saturday
+    theme: light
+    caption: |
+      Rent left on the 1st. Saturday left on Saturday. The month counts both.
+      Night-out categories for the night. Daily categories for the rest.
+      #budget #goingout
+    slides:
+      - template: hook
+        kicker: start of the month
+        headline: Rent left. Then Saturday showed up.
+        sub: Two different jobs. One month.
+      - template: tip
+        number: "6"
+        kicker: Categories
+        headline: Night out and daily stay apart.
+        body: Drinks, entry, and taxi count toward the night. Food and shops count toward the month.
+      - template: tip
+        number: "7"
+        kicker: Recurring
+        headline: Rent logs with one tap.
+        body: Add it once. After that, tap log this month.
+      - template: cta
+        headline: For the month, not only for Saturday.
+        body: Budget Animal keeps both in the same file.
+        button: on the profile
+
+  - id: 06-noon-reminder
+    title: Noon reminder
+    theme: dark
+    caption: |
+      Morning you does not remember. Noon you gets a quiet ping.
+      Last night is ready when you are. That is the whole message.
+      #BudgetAnimal #nightout
+    slides:
+      - template: hook
+        kicker: next day
+        headline: At noon it remembers. You are still in bed.
+        sub: The reminder comes at noon after the night. Not at 4am.
+      - template: tip
+        number: "8"
+        kicker: On the phone
+        headline: Tap the notice and last night opens.
+        body: Fill in what you missed. Then close the night.
+      - template: night_recap
+        date: Sun 7 Dec
+        title: There and back
+        comment: Transport home was a real line, and it counted.
+        slices:
+          - name: Drinks
+            percent: 55
+          - name: Taxi
+            percent: 45
+      - template: cta
+        headline: Let it find you when you have coffee.
+        body: The reminder works in the installed phone app.
+        button: Budget Animal
+        note: 18+. For personal budget awareness only.
+
+  - id: 07-two-limits
+    title: Night limit vs month limit
+    theme: light
+    caption: |
+      One limit for the night. One limit for the month.
+      One watches the night out. The other also watches rent.
+      #BudgetAnimal #budget
+    slides:
+      - template: hook
+        kicker: plans
+        headline: A night limit is not a month limit.
+        sub: Mix them up and Saturday eats rent. Or the other way round.
+      - template: tip
+        number: "9"
+        kicker: Night
+        headline: Counts drinks, entry, taxi.
+        body: Anything you marked as a night-out category. Nothing from the shop.
+      - template: tip
+        number: "10"
+        kicker: Month
+        headline: Counts everything.
+        body: Night out, coffee, rent, phone bill. One number for what is left.
+      - template: cta
+        headline: Two limits. Less confusion on Sunday.
+        body: Change them whenever you want in Plans.
+        button: see the profile
+
+  - id: 08-groceries
+    title: Groceries are not a night out
+    theme: light
+    caption: |
+      Milk and pasta. That is not a night out.
+      It goes on the month. It does not mess up Saturday's recap.
+      #BudgetAnimal #budget
+    slides:
+      - template: hook
+        kicker: Sunday lunch
+        headline: Groceries stay off the night card.
+        sub: Milk and pasta. Different job.
+      - template: tip
+        number: "11"
+        kicker: Type
+        headline: A daily category counts toward the month only.
+        body: The recap and the share card look at night-out spending only.
+      - template: night_recap
+        date: Sat 29 Nov
+        title: Door policy
+        comment: Entry took a slice before anything else was logged.
+        slices:
+          - name: Entry
+            percent: 40
+          - name: Drinks
+            percent: 38
+          - name: Taxi
+            percent: 22
+      - template: cta
+        headline: A clean night. A clean month.
+        body: The home shop and the night out do not share a pile.
+        button: Budget Animal
+
+  - id: 09-split-bill
+    title: Split the bill
+    theme: dark
+    caption: |
+      Four people, one bill, nobody has change.
+      Next to the amount: divide by 2, 3, or 4. Tap, and your share is logged.
+      #goingout #BudgetAnimal
+    slides:
+      - template: hook
+        kicker: at the table
+        headline: The bill came for four. You paid all of it.
+        sub: Then you wait to see who sent money and who said tomorrow.
+      - template: tip
+        number: "12"
+        kicker: Next to the amount
+        headline: Tap divide by 2, 3, or 4.
+        body: Your share gets logged. Not the whole table.
+      - template: tip
+        number: "13"
+        kicker: After
+        headline: If someone paid you back, do not log it twice.
+        body: Keep what stayed with you. The month does not need the drama.
+      - template: cta
+        headline: Fewer "who still owes what" chats.
+        body: Budget Animal. For groups that close the bill on the pavement.
+        button: on the profile
+
+  - id: 10-grape-soda
+    title: Grape Soda at 2am
+    theme: dark
+    caption: |
+      Lights down, Grape Soda on. You do not want a white screen in your face at 2.
+      Light is Peach and Pistachio. Dark is Grape Soda.
+      #BudgetAnimal #nightout
+    slides:
+      - template: hook
+        kicker: "02:10"
+        headline: At 2am you do not want a white screen.
+        sub: Switch to Grape Soda and log the last one before the ride home.
+      - template: tip
+        number: "14"
+        kicker: Appearance
+        headline: Light or dark. It stays how you left it.
+        body: The choice is saved on the device. It does not ask every time.
+      - template: night_recap
+        date: Fri 20 Dec
+        title: Mixed night
+        comment: A familiar shape. Door, spend, home. The budget can stay in charge.
+        slices:
+          - name: Drinks
+            percent: 36
+          - name: Entry
+            percent: 24
+          - name: Taxi
+            percent: 40
+      - template: cta
+        headline: Same app. Quieter light.
+        body: Budget Animal. For nights that run past midnight.
+        button: see the profile
+        note: No account. Nothing in the cloud.
