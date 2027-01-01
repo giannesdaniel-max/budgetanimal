@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · Budget Animal</title>
+  <meta name="description" content="Privacy policy for the Budget Animal app and waitlist. Spending data stays on the device. The waitlist keeps an email, optional country, and consent.">
+  <meta name="theme-color" content="#FBE6D2">
+  <link rel="canonical" href="https://giannesdaniel-max.github.io/budgetanimal/privacy.html">
+  <link rel="icon" href="assets/favicon.png">
+  <meta property="og:title" content="Privacy policy · Budget Animal">
+  <meta property="og:description" content="Spending data stays on the device. The waitlist keeps an email, optional country, and consent.">
+  <meta property="og:url" content="https://giannesdaniel-max.github.io/budgetanimal/privacy.html">
+  <meta property="og:image" content="https://giannesdaniel-max.github.io/budgetanimal/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/site.css">
+  <script src="js/config.js"></script>
+  <script src="js/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="./">
+        <img src="assets/logo.png" alt="">
+        <span>Budget Animal</span>
+      </a>
+      <div class="tools">
+        <button type="button" class="chip" data-toggle-theme>Dark</button>
+        <button type="button" class="chip" data-toggle-lang>Ελληνικά</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="wrap legal">
+    <p><a href="./" data-i18n="legalBack">Back to the site</a></p>
+
+    <article data-lang-block="en">
+      <h1>Privacy policy</h1>
+      <p>Last updated: 1 January 2027. This page covers the Budget Animal app and this website, including the waitlist. It applies to people anywhere, including the EU, the EEA, and Greece. It is also the privacy policy URL for the store listings.</p>
+
+      <h2>Who is responsible</h2>
+      <p>The person who publishes Budget Animal is the controller for waitlist emails collected on this website. For the spending log inside the app, the person who installs and runs Budget Animal is the controller of the data on their own device. The default app has no account. Optional cloud sync, if the person who hosts the app turns it on, stores one copy per signed-in account.</p>
+      <p>Contact: open an issue on the <a href="https://github.com/giannesdaniel-max/budgetanimal/issues">GitHub repository</a>. There is no separate data-protection mailbox yet. If a contact email is added later, this page will name it.</p>
+
+      <h2>The app: what stays on the device</h2>
+      <p>By default, Budget Animal keeps the spending log on the computer or phone that runs it. Nothing in the log is uploaded unless optional cloud sync is turned on.</p>
+      <p>The store can hold euro amounts as integer cents, category names, optional notes, night dates, optional night and month limits, optional per-category month limits, language, notification preference, optional counters after a clear yes, an optional PIN hash, and an optional encryption key. Each record has a UUID and a UTC timestamp. If cloud sync is used, the account email is handled by Supabase Auth.</p>
+      <p>The file is JSON. It can be encrypted with Fernet. A <code>.bak</code> copy of the last good file sits beside it. Optional cloud sync uploads that JSON document to the configured Supabase project. Cloud sync stays off unless it is configured.</p>
+
+      <h2>Counters and special-category data</h2>
+      <p>A tally of drinks, cigarettes, or similar can be health-related. Under the GDPR this can be special-category data (Article 9). Counters stay off until you give a clear yes. The app records the UTC time of that consent. You can withdraw consent in Settings in one tap. Counters then hide, and the tallies are deleted. The copy never encourages drinking or smoking. The same on-device rule applies wherever you live.</p>
+
+      <h2>Share cards</h2>
+      <p>A 9:16 card may show category percentages, a spending-style title, a comment, and counters only if you tick that box. It never shows euro amounts, €, or EUR. A card leaves the device only when you share or save it.</p>
+
+      <h2>No telemetry in the app</h2>
+      <p>The app does not include analytics, ads, remote crash reporters, or tracking pixels. An uncaught error can write a local crash log beside the store. Amounts, PINs, and similar values are stripped from that log.</p>
+
+      <h2>This website and the waitlist</h2>
+      <p>GitHub Pages hosts these static pages. GitHub may keep ordinary server logs (IP address, browser, time of the request) as the host. This site does not set advertising cookies and does not run analytics.</p>
+      <p>If you join the waitlist, we collect:</p>
+      <ul>
+        <li>your email address</li>
+        <li>an optional country</li>
+        <li>the fact that you ticked the consent box, and the language of the page</li>
+      </ul>
+      <p>We use that only to contact you about the closed Android test and the public launch. Country is optional and is used only to understand where interest is coming from. Leaving it blank does not block the signup.</p>
+      <p>The legal basis is your consent. For people in the EU or EEA, that is GDPR Article 6(1)(a). In Greece, law 4624/2019 also applies. If you live outside the EU, we still collect only what this page lists, and we still use it only for the waitlist.</p>
+      <p>The form is processed by Formspree, Inc. Formspree receives the submission and forwards it to the inbox of the person who publishes Budget Animal. Formspree is a processor. Their own privacy notice is at <a href="https://formspree.io/legal/privacy-policy/">formspree.io/legal/privacy-policy</a>.</p>
+      <p>Formspree and GitHub may process data outside your country, including in the United States. Where EU or EEA personal data is transferred, the transfer relies on the safeguards those providers offer, such as standard contractual clauses.</p>
+      <p>Waitlist emails are kept until the launch messages have been sent, or until you ask to be removed, whichever comes first. After that they are deleted from the waitlist inbox. You can ask earlier.</p>
+
+      <h2>Your rights</h2>
+      <p>Wherever you live, you can ask to see the waitlist data we hold about you, correct it, or have it deleted. Use the GitHub issues link above.</p>
+      <ul>
+        <li>In the app: Settings → Export my data writes JSON and CSV on the device. Settings → Delete all data, after typing DELETE or ΔΙΑΓΡΑΦΗ, erases the local store and, if cloud sync is signed in, the cloud copy.</li>
+        <li>If you are in the EU or EEA, you also have GDPR rights of access, rectification, erasure, restriction, portability, and withdrawal of consent (Articles 15 to 21 and Article 7). Withdrawal does not affect processing already done.</li>
+        <li>Withdraw counters consent in the app: Settings → Withdraw counters consent.</li>
+        <li>If you are in Greece, you may complain to the Hellenic Data Protection Authority (<a href="https://www.dpa.gr">www.dpa.gr</a>). If you are elsewhere in the EU or EEA, you may complain to the supervisory authority in the country where you live. If you live outside the EU, you can still contact us, and you may also have rights under the law where you live.</li>
+      </ul>
+
+      <h2>Security</h2>
+      <p>The app can use an optional PIN (PBKDF2-SHA256, 600,000 iterations), optional encryption at rest, restrictive file permissions on POSIX systems, and logs that omit amounts, notes, and PINs. The waitlist form is sent over HTTPS.</p>
+
+      <h2>Age</h2>
+      <p>Budget Animal is for adults, 18 and over. The waitlist is not meant for children.</p>
+
+      <h2>Changes</h2>
+      <p>If this policy changes, the date at the top will change. People already on the list will be told if the change affects how their email is used.</p>
+    </article>
+
+    <article data-lang-block="el" hidden>
+      <h1>Πολιτική απορρήτου</h1>
+      <p>Τελευταία ενημέρωση: 1 Ιανουαρίου 2027. Η σελίδα καλύπτει την εφαρμογή Budget Animal και αυτό το site, μαζί με τη λίστα αναμονής. Ισχύει για άτομα οπουδήποτε, και στην ΕΕ, στον ΕΟΧ και στην Ελλάδα. Είναι και το URL πολιτικής απορρήτου για τα stores.</p>
+
+      <h2>Ποιος ευθύνεται</h2>
+      <p>Το πρόσωπο που δημοσιεύει το Budget Animal είναι υπεύθυνο επεξεργασίας για τα email της λίστας αναμονής σε αυτό το site. Για το αρχείο εξόδων μέσα στην εφαρμογή, υπεύθυνος είναι όποιος εγκαθιστά και τρέχει το Budget Animal στη συσκευή του. Η προεπιλογή δεν έχει λογαριασμό. Ο προαιρετικός συγχρονισμός, αν τον ανοίξει όποιος φιλοξενεί την εφαρμογή, κρατά ένα αντίγραφο ανά συνδεδεμένο λογαριασμό.</p>
+      <p>Επικοινωνία: άνοιξε issue στο <a href="https://github.com/giannesdaniel-max/budgetanimal/issues">αποθετήριο GitHub</a>. Δεν υπάρχει ακόμα ξεχωριστό γραμματοκιβώτιο προστασίας δεδομένων. Αν προστεθεί email αργότερα, θα αναφέρεται εδώ.</p>
+
+      <h2>Η εφαρμογή: τι μένει στη συσκευή</h2>
+      <p>Στην προεπιλογή, το Budget Animal κρατά το αρχείο εξόδων στον υπολογιστή ή στο κινητό που το τρέχει. Τίποτα από το αρχείο δεν ανεβαίνει, εκτός αν ανοίξει ο προαιρετικός συγχρονισμός.</p>
+      <p>Το αρχείο μπορεί να κρατά ποσά σε ευρώ ως ακέραια λεπτά, ονόματα κατηγοριών, προαιρετικές σημειώσεις, ημερομηνίες, προαιρετικά όρια νύχτας και μήνα, προαιρετικά όρια ανά κατηγορία, γλώσσα, ειδοποιήσεις, προαιρετικούς μετρητές μετά από καθαρό ναι, προαιρετικό hash PIN και προαιρετικό κλειδί κρυπτογράφησης. Κάθε εγγραφή έχει UUID και ώρα UTC. Αν χρησιμοποιηθεί συγχρονισμός, το email του λογαριασμού το χειρίζεται το Supabase Auth.</p>
+      <p>Το αρχείο είναι JSON. Μπορεί να κρυπτογραφηθεί με Fernet. Δίπλα μένει αντίγραφο <code>.bak</code> του τελευταίου καλού αρχείου. Ο προαιρετικός συγχρονισμός ανεβάζει αυτό το JSON στο ρυθμισμένο έργο Supabase. Ο συγχρονισμός μένει κλειστός αν δεν ρυθμιστεί.</p>
+
+      <h2>Μετρητές και δεδομένα ειδικής κατηγορίας</h2>
+      <p>Μετρήσεις ποτών, τσιγάρων ή παρόμοιων μπορεί να είναι δεδομένα υγείας. Κατά τον GDPR μπορεί να είναι δεδομένα ειδικής κατηγορίας (άρθρο 9). Οι μετρητές μένουν κλειστοί μέχρι να πεις καθαρά ναι. Καταγράφεται η ώρα UTC αυτής της συγκατάθεσης. Μπορείς να την αποσύρεις από τις Ρυθμίσεις με ένα πάτημα. Τότε οι μετρητές κρύβονται και τα σύνολα διαγράφονται. Τα κείμενα δεν ενθαρρύνουν ποτό ή κάπνισμα. Ο ίδιος κανόνας, τα δεδομένα μένουν στη συσκευή, ισχύει όπου κι αν μένεις.</p>
+
+      <h2>Κάρτες κοινοποίησης</h2>
+      <p>Η κάρτα 9:16 μπορεί να δείχνει ποσοστά κατηγοριών, τίτλο ύφους, σχόλιο και μετρητές μόνο αν το επιλέξεις. Δεν δείχνει ποτέ ποσά, € ή EUR. Η κάρτα φεύγει από τη συσκευή μόνο όταν την μοιραστείς ή την αποθηκεύσεις.</p>
+
+      <h2>Χωρίς τηλεμετρία στην εφαρμογή</h2>
+      <p>Δεν υπάρχουν analytics, διαφημίσεις, απομακρυσμένες αναφορές σφαλμάτων ή ιχνηλάτες. Ένα απρόσμενο σφάλμα μπορεί να γράψει τοπικό αρχείο δίπλα στο αρχείο εξόδων. Ποσά, PIN και παρόμοιες τιμές αφαιρούνται από αυτό το αρχείο.</p>
+
+      <h2>Αυτό το site και η λίστα αναμονής</h2>
+      <p>Το GitHub Pages φιλοξενεί αυτές τις στατικές σελίδες. Το GitHub μπορεί να κρατά συνηθισμένα αρχεία καταγραφής διακομιστή (διεύθυνση IP, πρόγραμμα περιήγησης, ώρα αιτήματος) ως πάροχος. Το site δεν βάζει διαφημιστικά cookies και δεν τρέχει analytics.</p>
+      <p>Αν μπεις στη λίστα αναμονής, συλλέγουμε:</p>
+      <ul>
+        <li>τη διεύθυνση email</li>
+        <li>προαιρετική χώρα</li>
+        <li>το ότι τσέκαρες τη συγκατάθεση, και τη γλώσσα της σελίδας</li>
+      </ul>
+      <p>Τα χρησιμοποιούμε μόνο για να σε ενημερώσουμε για το κλειστό τεστ Android και τη δημόσια κυκλοφορία. Η χώρα είναι προαιρετική και χρησιμεύει μόνο για να φανεί από πού έρχεται το ενδιαφέρον. Αν την αφήσεις κενή, η εγγραφή δεν μπλοκάρεται.</p>
+      <p>Νομική βάση είναι η συγκατάθεσή σου. Για άτομα στην ΕΕ ή στον ΕΟΧ, αυτό είναι το άρθρο 6(1)(α) GDPR. Στην Ελλάδα ισχύει και ο ν. 4624/2019. Αν μένεις εκτός ΕΕ, συλλέγουμε πάλι μόνο όσα γράφει αυτή η σελίδα, και τα χρησιμοποιούμε μόνο για τη λίστα αναμονής.</p>
+      <p>Η φόρμα περνά από την Formspree, Inc. Η Formspree λαμβάνει την υποβολή και την προωθεί στο γραμματοκιβώτιο του προσώπου που δημοσιεύει το Budget Animal. Η Formspree είναι εκτελούσα την επεξεργασία. Η δική της πολιτική είναι στο <a href="https://formspree.io/legal/privacy-policy/">formspree.io/legal/privacy-policy</a>.</p>
+      <p>Η Formspree και το GitHub μπορεί να επεξεργαστούν δεδομένα εκτός της χώρας σου, και στις Ηνωμένες Πολιτείες. Όπου διαβιβάζονται δεδομένα ΕΕ ή ΕΟΧ, η διαβίβαση στηρίζεται στις εγγυήσεις που προσφέρουν αυτοί οι πάροχοι, όπως οι τυποποιημένες συμβατικές ρήτρες.</p>
+      <p>Τα email της λίστας μένουν μέχρι να σταλούν τα μηνύματα κυκλοφορίας, ή μέχρι να ζητήσεις διαγραφή, όποιο έρθει πρώτο. Μετά διαγράφονται από το γραμματοκιβώτιο της λίστας. Μπορείς να το ζητήσεις νωρίτερα.</p>
+
+      <h2>Τα δικαιώματά σου</h2>
+      <p>Όπου κι αν μένεις, μπορείς να ζητήσεις να δεις τα δεδομένα της λίστας που σε αφορούν, να τα διορθώσεις ή να διαγραφούν. Χρησιμοποίησε το σύνδεσμο GitHub issues παραπάνω.</p>
+      <ul>
+        <li>Στην εφαρμογή: Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή. Ρυθμίσεις → Διαγραφή όλων, αφού γράψεις DELETE ή ΔΙΑΓΡΑΦΗ, σβήνει το τοπικό αρχείο και, αν υπάρχει σύνδεση νέφους, το αντίγραφο εκεί.</li>
+        <li>Αν είσαι στην ΕΕ ή στον ΕΟΧ, έχεις και τα δικαιώματα GDPR για πρόσβαση, διόρθωση, διαγραφή, περιορισμό, φορητότητα και απόσυρση συγκατάθεσης (άρθρα 15 έως 21 και άρθρο 7). Η απόσυρση δεν θίγει επεξεργασία που έχει ήδη γίνει.</li>
+        <li>Απόσυρση συγκατάθεσης μετρητών στην εφαρμογή: Ρυθμίσεις → Απόσυρση συγκατάθεσης μετρητών.</li>
+        <li>Αν είσαι στην Ελλάδα, μπορείς να κάνεις καταγγελία στην Αρχή Προστασίας Δεδομένων Προσωπικού Χαρακτήρα (<a href="https://www.dpa.gr">www.dpa.gr</a>). Αν είσαι αλλού στην ΕΕ ή στον ΕΟΧ, στην αρχή της χώρας όπου μένεις. Αν μένεις εκτός ΕΕ, μπορείς πάλι να επικοινωνήσεις μαζί μας, και μπορεί να έχεις δικαιώματα κατά το δίκαιο του τόπου σου.</li>
+      </ul>
+
+      <h2>Ασφάλεια</h2>
+      <p>Η εφαρμογή μπορεί να χρησιμοποιεί προαιρετικό PIN (PBKDF2-SHA256, 600.000 επαναλήψεις), προαιρετική κρυπτογράφηση, περιοριστικά δικαιώματα αρχείων σε POSIX και αρχεία καταγραφής χωρίς ποσά, σημειώσεις ή PIN. Η φόρμα της λίστας στέλνεται με HTTPS.</p>
+
+      <h2>Ηλικία</h2>
+      <p>Το Budget Animal είναι για ενηλίκους, 18 ετών και άνω. Η λίστα αναμονής δεν απευθύνεται σε παιδιά.</p>
+
+      <h2>Αλλαγές</h2>
+      <p>Αν αλλάξει αυτή η πολιτική, αλλάζει η ημερομηνία στην κορυφή. Αν η αλλαγή αφορά τη χρήση των email, όσοι είναι ήδη στη λίστα θα ενημερωθούν.</p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <p data-i18n="foot">Budget Animal. Local euro log. 18+.</p>
+      <nav>
+        <a href="privacy.html" data-i18n="privacy">Privacy policy</a>
+        <a href="terms.html" data-i18n="terms">Terms</a>
+        <a href="https://github.com/giannesdaniel-max/budgetanimal" data-i18n="github">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
