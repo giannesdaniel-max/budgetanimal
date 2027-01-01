@@ -37,16 +37,16 @@
 
     <article data-lang-block="en">
       <h1>Privacy policy</h1>
-      <p>Last updated: 29 December 2026. This page covers the Budget Animal app and this website, including the waitlist. It applies to people anywhere, including the EU, the EEA, and Greece. It is also the privacy policy URL for the store listings.</p>
+      <p>Last updated: 1 January 2027. This page covers the Budget Animal app and this website, including the waitlist. It applies to people anywhere, including the EU, the EEA, and Greece. It is also the privacy policy URL for the store listings.</p>
 
       <h2>Who is responsible</h2>
-      <p>The person who publishes Budget Animal is the controller for waitlist emails collected on this website. For the spending log inside the app, the person who installs and runs Budget Animal is the controller of the data on their own device. There is no Budget Animal company server that receives expenses.</p>
+      <p>The person who publishes Budget Animal is the controller for waitlist emails collected on this website. For the spending log inside the app, the person who installs and runs Budget Animal is the controller of the data on their own device. The default app has no account. Optional cloud sync, if the person who hosts the app turns it on, stores one copy per signed-in account.</p>
       <p>Contact: open an issue on the <a href="https://github.com/giannesdaniel-max/budgetanimal/issues">GitHub repository</a>. There is no separate data-protection mailbox yet. If a contact email is added later, this page will name it.</p>
 
       <h2>The app: what stays on the device</h2>
-      <p>Budget Animal keeps the spending log on the computer or phone that runs it. Nothing in the log is uploaded.</p>
-      <p>The store can hold euro amounts as integer cents, category names, optional notes, night dates, optional night and month limits, optional per-category month limits, language, notification preference, optional counters after a clear yes, an optional PIN hash, and an optional encryption key. Each record has a UUID and a UTC timestamp.</p>
-      <p>The file is JSON. It can be encrypted with Fernet. A <code>.bak</code> copy of the last good file sits beside it.</p>
+      <p>By default, Budget Animal keeps the spending log on the computer or phone that runs it. Nothing in the log is uploaded unless optional cloud sync is turned on.</p>
+      <p>The store can hold euro amounts as integer cents, category names, optional notes, night dates, optional night and month limits, optional per-category month limits, language, notification preference, optional counters after a clear yes, an optional PIN hash, and an optional encryption key. Each record has a UUID and a UTC timestamp. If cloud sync is used, the account email is handled by Supabase Auth.</p>
+      <p>The file is JSON. It can be encrypted with Fernet. A <code>.bak</code> copy of the last good file sits beside it. Optional cloud sync uploads that JSON document to the configured Supabase project. Cloud sync stays off unless it is configured.</p>
 
       <h2>Counters and special-category data</h2>
       <p>A tally of drinks, cigarettes, or similar can be health-related. Under the GDPR this can be special-category data (Article 9). Counters stay off until you give a clear yes. The app records the UTC time of that consent. You can withdraw consent in Settings in one tap. Counters then hide, and the tallies are deleted. The copy never encourages drinking or smoking. The same on-device rule applies wherever you live.</p>
@@ -55,7 +55,7 @@
       <p>A 9:16 card may show category percentages, a spending-style title, a comment, and counters only if you tick that box. It never shows euro amounts, €, or EUR. A card leaves the device only when you share or save it.</p>
 
       <h2>No telemetry in the app</h2>
-      <p>The app does not include analytics, ads, crash reporters, or tracking pixels.</p>
+      <p>The app does not include analytics, ads, remote crash reporters, or tracking pixels. An uncaught error can write a local crash log beside the store. Amounts, PINs, and similar values are stripped from that log.</p>
 
       <h2>This website and the waitlist</h2>
       <p>GitHub Pages hosts these static pages. GitHub may keep ordinary server logs (IP address, browser, time of the request) as the host. This site does not set advertising cookies and does not run analytics.</p>
@@ -74,7 +74,7 @@
       <h2>Your rights</h2>
       <p>Wherever you live, you can ask to see the waitlist data we hold about you, correct it, or have it deleted. Use the GitHub issues link above.</p>
       <ul>
-        <li>In the app: Settings → Export my data writes JSON and CSV on the device. Settings → Delete all data, after typing DELETE or ΔΙΑΓΡΑΦΗ, erases the local store.</li>
+        <li>In the app: Settings → Export my data writes JSON and CSV on the device. Settings → Delete all data, after typing DELETE or ΔΙΑΓΡΑΦΗ, erases the local store and, if cloud sync is signed in, the cloud copy.</li>
         <li>If you are in the EU or EEA, you also have GDPR rights of access, rectification, erasure, restriction, portability, and withdrawal of consent (Articles 15 to 21 and Article 7). Withdrawal does not affect processing already done.</li>
         <li>Withdraw counters consent in the app: Settings → Withdraw counters consent.</li>
         <li>If you are in Greece, you may complain to the Hellenic Data Protection Authority (<a href="https://www.dpa.gr">www.dpa.gr</a>). If you are elsewhere in the EU or EEA, you may complain to the supervisory authority in the country where you live. If you live outside the EU, you can still contact us, and you may also have rights under the law where you live.</li>
@@ -92,16 +92,16 @@
 
     <article data-lang-block="el" hidden>
       <h1>Πολιτική απορρήτου</h1>
-      <p>Τελευταία ενημέρωση: 29 Δεκεμβρίου 2026. Η σελίδα καλύπτει την εφαρμογή Budget Animal και αυτό το site, μαζί με τη λίστα αναμονής. Ισχύει για άτομα οπουδήποτε, και στην ΕΕ, στον ΕΟΧ και στην Ελλάδα. Είναι και το URL πολιτικής απορρήτου για τα stores.</p>
+      <p>Τελευταία ενημέρωση: 1 Ιανουαρίου 2027. Η σελίδα καλύπτει την εφαρμογή Budget Animal και αυτό το site, μαζί με τη λίστα αναμονής. Ισχύει για άτομα οπουδήποτε, και στην ΕΕ, στον ΕΟΧ και στην Ελλάδα. Είναι και το URL πολιτικής απορρήτου για τα stores.</p>
 
       <h2>Ποιος ευθύνεται</h2>
-      <p>Το πρόσωπο που δημοσιεύει το Budget Animal είναι υπεύθυνο επεξεργασίας για τα email της λίστας αναμονής σε αυτό το site. Για το αρχείο εξόδων μέσα στην εφαρμογή, υπεύθυνος είναι όποιος εγκαθιστά και τρέχει το Budget Animal στη συσκευή του. Δεν υπάρχει εταιρικός διακομιστής Budget Animal που να λαμβάνει έξοδα.</p>
+      <p>Το πρόσωπο που δημοσιεύει το Budget Animal είναι υπεύθυνο επεξεργασίας για τα email της λίστας αναμονής σε αυτό το site. Για το αρχείο εξόδων μέσα στην εφαρμογή, υπεύθυνος είναι όποιος εγκαθιστά και τρέχει το Budget Animal στη συσκευή του. Η προεπιλογή δεν έχει λογαριασμό. Ο προαιρετικός συγχρονισμός, αν τον ανοίξει όποιος φιλοξενεί την εφαρμογή, κρατά ένα αντίγραφο ανά συνδεδεμένο λογαριασμό.</p>
       <p>Επικοινωνία: άνοιξε issue στο <a href="https://github.com/giannesdaniel-max/budgetanimal/issues">αποθετήριο GitHub</a>. Δεν υπάρχει ακόμα ξεχωριστό γραμματοκιβώτιο προστασίας δεδομένων. Αν προστεθεί email αργότερα, θα αναφέρεται εδώ.</p>
 
       <h2>Η εφαρμογή: τι μένει στη συσκευή</h2>
-      <p>Το Budget Animal κρατά το αρχείο εξόδων στον υπολογιστή ή στο κινητό που το τρέχει. Τίποτα από το αρχείο δεν ανεβαίνει.</p>
-      <p>Το αρχείο μπορεί να κρατά ποσά σε ευρώ ως ακέραια λεπτά, ονόματα κατηγοριών, προαιρετικές σημειώσεις, ημερομηνίες, προαιρετικά όρια νύχτας και μήνα, προαιρετικά όρια ανά κατηγορία, γλώσσα, ειδοποιήσεις, προαιρετικούς μετρητές μετά από καθαρό ναι, προαιρετικό hash PIN και προαιρετικό κλειδί κρυπτογράφησης. Κάθε εγγραφή έχει UUID και ώρα UTC.</p>
-      <p>Το αρχείο είναι JSON. Μπορεί να κρυπτογραφηθεί με Fernet. Δίπλα μένει αντίγραφο <code>.bak</code> του τελευταίου καλού αρχείου.</p>
+      <p>Στην προεπιλογή, το Budget Animal κρατά το αρχείο εξόδων στον υπολογιστή ή στο κινητό που το τρέχει. Τίποτα από το αρχείο δεν ανεβαίνει, εκτός αν ανοίξει ο προαιρετικός συγχρονισμός.</p>
+      <p>Το αρχείο μπορεί να κρατά ποσά σε ευρώ ως ακέραια λεπτά, ονόματα κατηγοριών, προαιρετικές σημειώσεις, ημερομηνίες, προαιρετικά όρια νύχτας και μήνα, προαιρετικά όρια ανά κατηγορία, γλώσσα, ειδοποιήσεις, προαιρετικούς μετρητές μετά από καθαρό ναι, προαιρετικό hash PIN και προαιρετικό κλειδί κρυπτογράφησης. Κάθε εγγραφή έχει UUID και ώρα UTC. Αν χρησιμοποιηθεί συγχρονισμός, το email του λογαριασμού το χειρίζεται το Supabase Auth.</p>
+      <p>Το αρχείο είναι JSON. Μπορεί να κρυπτογραφηθεί με Fernet. Δίπλα μένει αντίγραφο <code>.bak</code> του τελευταίου καλού αρχείου. Ο προαιρετικός συγχρονισμός ανεβάζει αυτό το JSON στο ρυθμισμένο έργο Supabase. Ο συγχρονισμός μένει κλειστός αν δεν ρυθμιστεί.</p>
 
       <h2>Μετρητές και δεδομένα ειδικής κατηγορίας</h2>
       <p>Μετρήσεις ποτών, τσιγάρων ή παρόμοιων μπορεί να είναι δεδομένα υγείας. Κατά τον GDPR μπορεί να είναι δεδομένα ειδικής κατηγορίας (άρθρο 9). Οι μετρητές μένουν κλειστοί μέχρι να πεις καθαρά ναι. Καταγράφεται η ώρα UTC αυτής της συγκατάθεσης. Μπορείς να την αποσύρεις από τις Ρυθμίσεις με ένα πάτημα. Τότε οι μετρητές κρύβονται και τα σύνολα διαγράφονται. Τα κείμενα δεν ενθαρρύνουν ποτό ή κάπνισμα. Ο ίδιος κανόνας, τα δεδομένα μένουν στη συσκευή, ισχύει όπου κι αν μένεις.</p>
@@ -110,7 +110,7 @@
       <p>Η κάρτα 9:16 μπορεί να δείχνει ποσοστά κατηγοριών, τίτλο ύφους, σχόλιο και μετρητές μόνο αν το επιλέξεις. Δεν δείχνει ποτέ ποσά, € ή EUR. Η κάρτα φεύγει από τη συσκευή μόνο όταν την μοιραστείς ή την αποθηκεύσεις.</p>
 
       <h2>Χωρίς τηλεμετρία στην εφαρμογή</h2>
-      <p>Δεν υπάρχουν analytics, διαφημίσεις, αναφορές σφαλμάτων ή ιχνηλάτες.</p>
+      <p>Δεν υπάρχουν analytics, διαφημίσεις, απομακρυσμένες αναφορές σφαλμάτων ή ιχνηλάτες. Ένα απρόσμενο σφάλμα μπορεί να γράψει τοπικό αρχείο δίπλα στο αρχείο εξόδων. Ποσά, PIN και παρόμοιες τιμές αφαιρούνται από αυτό το αρχείο.</p>
 
       <h2>Αυτό το site και η λίστα αναμονής</h2>
       <p>Το GitHub Pages φιλοξενεί αυτές τις στατικές σελίδες. Το GitHub μπορεί να κρατά συνηθισμένα αρχεία καταγραφής διακομιστή (διεύθυνση IP, πρόγραμμα περιήγησης, ώρα αιτήματος) ως πάροχος. Το site δεν βάζει διαφημιστικά cookies και δεν τρέχει analytics.</p>
@@ -129,7 +129,7 @@
       <h2>Τα δικαιώματά σου</h2>
       <p>Όπου κι αν μένεις, μπορείς να ζητήσεις να δεις τα δεδομένα της λίστας που σε αφορούν, να τα διορθώσεις ή να διαγραφούν. Χρησιμοποίησε το σύνδεσμο GitHub issues παραπάνω.</p>
       <ul>
-        <li>Στην εφαρμογή: Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή. Ρυθμίσεις → Διαγραφή όλων, αφού γράψεις DELETE ή ΔΙΑΓΡΑΦΗ, σβήνει το τοπικό αρχείο.</li>
+        <li>Στην εφαρμογή: Ρυθμίσεις → Εξαγωγή δεδομένων γράφει JSON και CSV στη συσκευή. Ρυθμίσεις → Διαγραφή όλων, αφού γράψεις DELETE ή ΔΙΑΓΡΑΦΗ, σβήνει το τοπικό αρχείο και, αν υπάρχει σύνδεση νέφους, το αντίγραφο εκεί.</li>
         <li>Αν είσαι στην ΕΕ ή στον ΕΟΧ, έχεις και τα δικαιώματα GDPR για πρόσβαση, διόρθωση, διαγραφή, περιορισμό, φορητότητα και απόσυρση συγκατάθεσης (άρθρα 15 έως 21 και άρθρο 7). Η απόσυρση δεν θίγει επεξεργασία που έχει ήδη γίνει.</li>
         <li>Απόσυρση συγκατάθεσης μετρητών στην εφαρμογή: Ρυθμίσεις → Απόσυρση συγκατάθεσης μετρητών.</li>
         <li>Αν είσαι στην Ελλάδα, μπορείς να κάνεις καταγγελία στην Αρχή Προστασίας Δεδομένων Προσωπικού Χαρακτήρα (<a href="https://www.dpa.gr">www.dpa.gr</a>). Αν είσαι αλλού στην ΕΕ ή στον ΕΟΧ, στην αρχή της χώρας όπου μένεις. Αν μένεις εκτός ΕΕ, μπορείς πάλι να επικοινωνήσεις μαζί μας, και μπορεί να έχεις δικαιώματα κατά το δίκαιο του τόπου σου.</li>
