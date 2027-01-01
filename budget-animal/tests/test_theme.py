@@ -8,9 +8,17 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
-from budget_animal.card import HEIGHT, WIDTH, assert_share_safe, render_story_card
+from budget_animal.card import (
+    HEIGHT,
+    WIDTH,
+    _font_for,
+    assert_share_safe,
+    needs_fallback_font,
+    render_story_card,
+)
+from budget_animal.display import story_date_label
 from budget_animal.models import SpendingCategory, default_categories, new_expense
 from budget_animal.paths import ui_prefs_path
 from budget_animal.prefs import load_ui_prefs, save_ui_prefs
@@ -150,6 +158,68 @@ def test_share_card_follows_theme_and_never_shows_money(tmp_path: Path, mode: st
             tmp_path / "bad.png",
             mode=mode,
         )
+
+
+def _glyph_bytes(font: ImageFont.ImageFont, char: str) -> bytes:
+    image = Image.new("L", (96, 96), 255)
+    draw = ImageDraw.Draw(image)
+    draw.text((8, 8), char, font=font, fill=0)
+    return image.tobytes()
+
+
+def test_greek_share_card_renders_without_missing_glyphs(tmp_path: Path):
+    night = date(2026, 12, 28)
+    recap = build_recap(
+        expenses=[
+            new_expense(
+                amount_cents=1500,
+                category_id="drinks",
+                created_at=datetime(2026, 12, 28, 22, tzinfo=timezone.utc),
+                night_date=night,
+                expense_id="g1",
+            ),
+            new_expense(
+                amount_cents=800,
+                category_id="taxi",
+                created_at=datetime(2026, 12, 29, 2, tzinfo=timezone.utc),
+                night_date=night,
+                expense_id="g2",
+            ),
+        ],
+        categories=default_categories(),
+        night=night,
+        limit_cents=5000,
+        language="el",
+    )
+    path = render_story_card(recap, tmp_path / "greek.png", language="el", mode=LIGHT)
+    image = Image.open(path)
+    assert image.size == (WIDTH, HEIGHT)
+
+    samples = (
+        recap.title_el,
+        recap.comment,
+        story_date_label(night, "el"),
+        "ΜΕΤΡΗΘΗΚΑΝ",
+    )
+    nunito = ImageFont.truetype(
+        str(Path(__file__).resolve().parents[1] / "assets" / "fonts" / "Nunito-Bold.ttf"),
+        size=54,
+    )
+    missing = "\uFFFF"
+    saw_greek = False
+    for sample in samples:
+        assert needs_fallback_font(sample)
+        font = _font_for(sample, 54, bold=True)
+        for char in sample:
+            if not char.isalpha():
+                continue
+            saw_greek = True
+            assert _glyph_bytes(font, char) != _glyph_bytes(font, missing)
+    assert saw_greek
+    # The bundled Nunito still lacks most Greek letters; the card must not use it for those strings.
+    assert _glyph_bytes(nunito, "ξ") == _glyph_bytes(nunito, missing)
+    assert not needs_fallback_font("Night-out mix")
+    assert_share_safe(list(samples))
 
 
 def test_palette_status_colors_stay_distinct_from_category_paint():
