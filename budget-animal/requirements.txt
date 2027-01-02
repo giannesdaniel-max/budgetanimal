@@ -1,6 +1,6 @@
 # Pinned direct dependencies. This is the install list for the app and its tests.
 flet[all]==1.1.4
-flet-notifications==1.1.4
+flet-notifications==1.2.2
 pillow==13.0.0
 pytest==9.2.0
 cryptography==51.0.1
