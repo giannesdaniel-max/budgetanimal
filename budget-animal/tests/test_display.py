@@ -24,8 +24,8 @@ def _expense(expense_id: str, night: date, hour: int = 22) -> Expense:
 
 def test_rounds_label():
     assert rounds_label(0) == "Nothing logged yet"
-    assert rounds_label(1) == "1 round"
-    assert rounds_label(4) == "4 rounds"
+    assert rounds_label(1) == "1 expense"
+    assert rounds_label(4) == "4 expenses"
 
 
 def test_format_clock_uses_the_given_zone():

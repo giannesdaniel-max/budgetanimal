@@ -200,7 +200,7 @@ Counters are off until you turn them on. The consent screen says a count can be 
 
 Home has Last night recap. It shows night-out spending as percentages, the night limit, counters if they are on, and one comment. The English and Greek lines talk about the budget. They do not suggest drinking or smoking more.
 
-Share card builds a 1080×1920 PNG in the current light or dark palette: date, a title from the category mix, percentages, the comment, and the app name. Amounts are never on the card. Counters appear on it only if you tick Include counters at share time.
+Share card builds a 1080×1920 PNG in the current light or dark palette: date, a title from the category mix, percentages, the comment, and the app name. Amounts are never on the card. Counters appear on it only if you tick Include counts on the card. Last night's recap can cycle three looks: Classic, Poster, and Ribbon. Comments follow the outcome: under the limit, a close call, over the limit, a quiet night, or a heavy month.
 
 On a built iOS or Android app, Share opens the system share sheet. On web and desktop, the app saves `cards/<date>.png` beside the JSON store and shows that path.
 

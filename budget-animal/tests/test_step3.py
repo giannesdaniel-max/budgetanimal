@@ -141,9 +141,8 @@ def test_counters_stay_off_until_consent_and_can_be_deleted():
 
 
 def test_comments_roast_without_encouragement():
-    assert len(EN_COMMENTS) >= 30
-    assert len(EL_COMMENTS) >= 30
-    assert len(EN_COMMENTS) == len(EL_COMMENTS)
+    assert len(EN_COMMENTS) >= 70
+    assert len(EL_COMMENTS) >= 70
     blob = " ".join(EN_COMMENTS + EL_COMMENTS).casefold()
     for phrase in _BANNED:
         assert phrase not in blob

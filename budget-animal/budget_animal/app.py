@@ -15,7 +15,7 @@ from pathlib import Path
 import flet as ft
 
 from budget_animal import __version__
-from budget_animal.card import CounterLine, render_story_card
+from budget_animal.card import CounterLine, next_layout, render_story_card
 from budget_animal.cloud import (
     CloudClient,
     CloudError,
@@ -158,6 +158,7 @@ class BudgetAnimalApp:
         self._entry_kind: str | None = None
         self._today = date.today()
         self._share_counters = False
+        self._share_layout = "classic"
         self._counter_name = ""
         self._counter_emoji = ""
         self._notifications = None
@@ -1603,12 +1604,19 @@ class BudgetAnimalApp:
         categories = await self._remember_categories()
         expenses = await self._ledger.expenses()
         progress = await self._ledger.night_progress(night)
+        month_spent = sum(
+            expense.amount_cents
+            for expense in expenses
+            if expense.night_date.year == night.year and expense.night_date.month == night.month
+        )
         recap = build_recap(
             expenses=expenses,
             categories=categories,
             night=night,
             limit_cents=progress.limit_cents,
             language=settings.comment_language,
+            month_spent_cents=month_spent,
+            month_limit_cents=settings.month_limit_cents,
         )
         self._recap = recap
         rows: list[ft.Control] = []
@@ -1657,12 +1665,22 @@ class BudgetAnimalApp:
                 selected=self._share_counters,
                 on_click=self._toggle_share_counters,
             ),
+            self._choice_chip(
+                self._t("card_layout", layout=self._t(f"layout_{self._share_layout}")),
+                selected=True,
+                on_click=self._cycle_share_layout,
+            ),
             self._text_button(self._t("share_card"), self._share_card),
             self._text_button(self._t("back"), self._back_home),
         ]
 
     async def _toggle_share_counters(self, _event: ft.Event[ft.Container]) -> None:
         self._share_counters = not self._share_counters
+        await self._show_recap()
+        self.page.update()
+
+    async def _cycle_share_layout(self, _event: ft.Event[ft.Container]) -> None:
+        self._share_layout = next_layout(self._share_layout)
         await self._show_recap()
         self.page.update()
 
@@ -1687,6 +1705,7 @@ class BudgetAnimalApp:
                 language=settings.comment_language,
                 counters=counters,
                 mode=self._mode,
+                layout=self._share_layout,
             )
         except (OSError, ValueError) as exc:
             self._hide_busy()
