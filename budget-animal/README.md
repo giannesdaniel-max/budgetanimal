@@ -106,7 +106,7 @@ Set `XDG_DATA_HOME` to move that directory, or point `BUDGET_ANIMAL_STORE` at an
 BUDGET_ANIMAL_STORE=/tmp/expenses.json flet run
 ```
 
-Nothing is sent to a server. Storage goes through `BudgetRepository` in `budget_animal/repository.py`. A later Supabase implementation could replace that class without rewriting the screens. That is a possible next step. It is not in the app today.
+Nothing is sent to a server unless optional cloud sync is turned on. Storage goes through `BudgetRepository` in `budget_animal/repository.py`. A hosted web session gets its own file per browser. Optional Supabase sync stays off unless `BUDGET_ANIMAL_CLOUD` is set. Setup notes are in [`docs/LAUNCH.md`](docs/LAUNCH.md).
 
 Opening an older file rewrites it as version 4. Writes are atomic, keep a `.bak` copy, and recover if the main JSON is damaged. Optional Fernet encryption and an optional PIN live beside the store. A version 1 round is placed on the night that contains its timestamp, using 06:00 only for that migration (02:15 still belongs to the previous evening). New rounds use the date chip. There is no night-end hour on new entries. Built-in nightlife categories (drinks, entry, taxi, and names like shots or club) become Night out. Food, other, and anything else become Daily. You can change the type later.
 
@@ -148,6 +148,9 @@ budget-animal/
     history.py                 # history filters, totals, pagination
     months.py                  # month browsing helpers
     privacy.py                 # consent helpers, export, restore, and erasure
+    runtime.py                 # desktop path, or a per-browser web path
+    cloud.py                   # optional Supabase auth and document sync
+    crash.py                   # local redacted crash log
     i18n.py                    # English and Greek screens
     limits.py                  # 80% and over
     recap.py                   # last-night recap
@@ -161,6 +164,8 @@ budget-animal/
     TERMS_OF_USE.md
     SUPPORT.md
     DATA_PROCESSING_RECORD.md
+    LAUNCH.md
+    supabase/schema.sql
     DISTRIBUTION_GUIDE.md
     APP_STORE_CHECKLIST.md
     PLAY_STORE_CHECKLIST.md

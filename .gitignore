@@ -6,6 +6,9 @@ node_modules/
 dist/
 build/
 .venv/
+marketing/.venv/
+marketing/output/
+marketing/.tmp/
 __pycache__/
 .DS_Store
 
@@ -17,6 +20,8 @@ __pycache__/
 *.corrupt
 *.pin.json
 *.ui.json
+*.crash.log
+*.cloud.json
 secrets.json
 credentials.json
 service-account*.json

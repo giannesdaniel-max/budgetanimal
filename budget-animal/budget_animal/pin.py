@@ -18,6 +18,8 @@ from budget_animal.errors import ExpenseError
 from budget_animal.storage import atomic_write_bytes, restrict_file
 
 ITERATIONS = 600_000
+MIN_ITERATIONS = 100_000
+MAX_ITERATIONS = 2_000_000
 MAX_FAILURES_BEFORE_LOCK = 5
 BASE_LOCK_SECONDS = 30
 MAX_LOCK_SECONDS = 3600
@@ -124,7 +126,7 @@ class PinStore:
             bytes.fromhex(hash_hex)
             iterations = int(payload.get("iterations", ITERATIONS))
             failed_attempts = int(payload.get("failed_attempts", 0))
-            if iterations <= 0 or failed_attempts < 0:
+            if iterations < MIN_ITERATIONS or iterations > MAX_ITERATIONS or failed_attempts < 0:
                 return None
             lock_until = payload.get("lock_until")
             if lock_until is not None and not isinstance(lock_until, str):

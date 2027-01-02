@@ -16,6 +16,17 @@ import flet as ft
 
 from budget_animal import __version__
 from budget_animal.card import CounterLine, next_layout, render_story_card
+from budget_animal.cloud import (
+    CloudClient,
+    CloudError,
+    clear_cloud_session,
+    cloud_enabled,
+    load_cloud_config,
+    load_cloud_session,
+    save_cloud_session,
+)
+from budget_animal.cloud_sync import pull_or_seed
+from budget_animal.crash import record_crash
 from budget_animal.crypto import encryption_status
 from budget_animal.display import (
     format_clock,
@@ -70,8 +81,10 @@ from budget_animal.reminders import (
     notification_id,
     reminder_moment,
 )
-from budget_animal.paths import default_store_path
+from budget_animal.paths import cards_dir, default_store_path, exports_dir
 from budget_animal.prefs import load_ui_prefs, save_ui_prefs
+from budget_animal.runtime import resolve_runtime_store_path
+from budget_animal.syncing import SyncingBudgetRepository
 from budget_animal.spinner import SpinningLogo, logo_image
 from budget_animal.windows_launch import icon_path
 from budget_animal.repository import JsonFileBudgetRepository, MissingEncryptionKeyError, RepositoryError
@@ -104,10 +117,13 @@ CONTENT_MAX_WIDTH = 480
 class BudgetAnimalApp:
     def __init__(self, page: ft.Page, store_path: Path | None = None) -> None:
         self.page = page
+        self._explicit_store = store_path
         self.store_path = store_path or default_store_path()
-        self._repo = JsonFileBudgetRepository(self.store_path)
+        self._local_repo = JsonFileBudgetRepository(self.store_path)
+        self._repo: JsonFileBudgetRepository | SyncingBudgetRepository = self._local_repo
         self._ledger = Ledger(self._repo)
         self._pin = PinStore(self.store_path)
+        self._cloud: CloudClient | None = None
         self._unlocked = not self._pin.enabled()
         prefs = load_ui_prefs(self.store_path)
         self._lang = prefs["language"]
@@ -185,12 +201,30 @@ class BudgetAnimalApp:
         self._apply_chrome()
         self._file_picker = ft.FilePicker()
         self.page.services.append(self._file_picker)
+        await self._bind_runtime_store()
         self._show_startup_loader()
         if self._pin.enabled() and not self._unlocked:
             self._clear_startup_loader()
             self._show_pin_lock()
             return
         await self._boot()
+
+    async def _bind_runtime_store(self) -> None:
+        path = await resolve_runtime_store_path(self.page, self._explicit_store)
+        if path == self.store_path and self._explicit_store is not None:
+            return
+        if path == self.store_path and not bool(getattr(self.page, "web", False)):
+            return
+        self.store_path = path
+        self._local_repo = JsonFileBudgetRepository(self.store_path)
+        self._repo = self._local_repo
+        self._ledger = Ledger(self._repo)
+        self._pin = PinStore(self.store_path)
+        self._unlocked = not self._pin.enabled()
+        prefs = load_ui_prefs(self.store_path)
+        self._lang = prefs["language"]
+        self._mode = prefs["theme"]
+        self.p = palette_for(self._mode)
 
     async def _boot(self) -> None:
         try:
@@ -215,6 +249,7 @@ class BudgetAnimalApp:
         self.p = palette_for(self._mode)
         self._apply_chrome()
         save_ui_prefs(self.store_path, language=self._lang, theme=self._mode)
+        await self._resume_cloud()
 
         self._prepare_notifications()
         if self._launch_wants_last_night():
@@ -731,6 +766,7 @@ class BudgetAnimalApp:
                 if settings.counters_consented
                 else []
             ),
+            *self._cloud_settings_controls(),
             self._text_button(self._t("export_data"), self._export_data),
             self._text_button(self._t("restore_backup"), self._open_restore),
             self._text_button(self._t("recurring"), self._open_recurring),
@@ -1660,7 +1696,7 @@ class BudgetAnimalApp:
                 for item, count in await self._ledger.counters_for(recap.night)
                 if count
             )
-        path = self.store_path.parent / "cards" / f"{recap.night.isoformat()}.png"
+        path = cards_dir(self.store_path) / f"{recap.night.isoformat()}.png"
         self._show_busy()
         try:
             render_story_card(
@@ -2489,6 +2525,12 @@ class BudgetAnimalApp:
         )
 
     def _store_caption(self) -> ft.Text:
+        if self._is_web():
+            return ft.Text(
+                self._t("store_caption_web"),
+                size=TYPE_CAPTION,
+                color=self.p.muted,
+            )
         path = self.store_path
         try:
             display = "~/" + path.relative_to(Path.home()).as_posix()
@@ -2944,7 +2986,7 @@ class BudgetAnimalApp:
     async def _export_data(self, _event: ft.Event[ft.Control] | None = None) -> None:
         self._show_busy()
         try:
-            json_path, csv_path = await export_personal_data(self._ledger, self.store_path.parent / "exports")
+            json_path, csv_path = await export_personal_data(self._ledger, exports_dir(self.store_path))
         except Exception:
             self._hide_busy()
             self._toast(self._t("couldnt_export"))
@@ -2989,15 +3031,21 @@ class BudgetAnimalApp:
         self._screen = "restore"
         self._restore_ready = False
         self._restore_field = self._field(self._t("restore_path"), value=self._restore_draft)
-        assert self._body is not None
-        self._body.controls = [
+        restore_controls: list[ft.Control] = [
             self._screen_title(self._t("restore_backup")),
             ft.Text(self._t("restore_help"), size=14, color=self.p.muted),
-            self._restore_field,
-            self._text_button(self._t("pick_backup"), self._pick_backup),
-            self._text_button(self._t("restore_now"), self._prepare_restore),
-            self._text_button(self._t("back"), self._back_settings),
         ]
+        if self._typed_restore_allowed():
+            restore_controls.append(self._restore_field)
+        restore_controls.extend(
+            [
+                self._text_button(self._t("pick_backup"), self._pick_backup),
+                self._text_button(self._t("restore_now"), self._prepare_restore),
+                self._text_button(self._t("back"), self._back_settings),
+            ]
+        )
+        assert self._body is not None
+        self._body.controls = restore_controls
         self.page.update()
 
     async def _pick_backup(self, _event: ft.Event[ft.Control] | None = None) -> None:
@@ -3032,14 +3080,14 @@ class BudgetAnimalApp:
         self._show_busy()
         try:
             path = Path(raw_path) if raw_path else None
-            if path is not None and path.exists():
-                from budget_animal.restore import parse_backup_file
-
-                parse_backup_file(path)
-            elif self._restore_bytes:
+            if self._restore_bytes:
                 from budget_animal.restore import parse_backup_bytes
 
                 parse_backup_bytes(self._restore_bytes)
+            elif path is not None and path.exists() and self._typed_restore_allowed():
+                from budget_animal.restore import parse_backup_file
+
+                parse_backup_file(path)
             else:
                 raise RestoreError("missing")
         except (RestoreError, OSError):
@@ -3063,10 +3111,10 @@ class BudgetAnimalApp:
         self._show_busy()
         try:
             path = Path(self._restore_draft) if self._restore_draft else None
-            if path is not None and path.exists():
-                await restore_personal_data(self._ledger, path)
-            elif self._restore_bytes:
+            if self._restore_bytes:
                 await restore_personal_data(self._ledger, self._restore_bytes)
+            elif path is not None and path.exists() and self._typed_restore_allowed():
+                await restore_personal_data(self._ledger, path)
             else:
                 raise RestoreError("missing")
         except (RestoreError, RepositoryError, OSError):
@@ -3363,6 +3411,142 @@ class BudgetAnimalApp:
         ]
         self.page.update()
 
+    def _typed_restore_allowed(self) -> bool:
+        return not bool(getattr(self.page, "web", False))
+
+    def _cloud_settings_controls(self) -> list[ft.Control]:
+        if not cloud_enabled():
+            return []
+        session = self._cloud.session if self._cloud is not None else None
+        status = (
+            self._t("cloud_signed_in", email=session.email)
+            if session is not None
+            else self._t("cloud_signed_out")
+        )
+        controls: list[ft.Control] = [
+            self._kicker(self._t("cloud_sync")),
+            ft.Text(self._t("cloud_help"), size=13, color=self.p.muted),
+            ft.Text(status, size=14, color=self.p.text),
+        ]
+        if session is None:
+            controls.append(self._text_button(self._t("cloud_sign_in"), self._open_cloud_sign_in))
+        else:
+            controls.append(self._text_button(self._t("cloud_sync_now"), self._sync_cloud_now))
+            controls.append(self._text_button(self._t("cloud_sign_out"), self._cloud_sign_out))
+        notice = getattr(self._repo, "sync_notice", None)
+        if notice:
+            controls.append(ft.Text(notice, size=13, color=self.p.warning))
+        return controls
+
+    async def _resume_cloud(self) -> None:
+        if not cloud_enabled():
+            return
+        try:
+            config = load_cloud_config()
+        except CloudError:
+            return
+        if config is None:
+            return
+        saved = load_cloud_session(self.store_path)
+        if saved is None:
+            self._cloud = CloudClient(config)
+            return
+        client = CloudClient(config, saved)
+        try:
+            client.refresh()
+            save_cloud_session(self.store_path, client.session)
+            await self._attach_cloud(client)
+        except CloudError:
+            clear_cloud_session(self.store_path)
+            self._cloud = CloudClient(config)
+
+    async def _attach_cloud(self, client: CloudClient) -> None:
+        await pull_or_seed(self._local_repo, client)
+        self._cloud = client
+        self._repo = SyncingBudgetRepository(self._local_repo, client)
+        self._ledger = Ledger(self._repo)
+
+    async def _open_cloud_sign_in(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        self._screen = "cloud"
+        self._cloud_email = self._field(self._t("cloud_email"))
+        self._cloud_password = self._field(self._t("cloud_password"), password=True, can_reveal_password=True)
+        assert self._body is not None
+        self._body.controls = [
+            self._screen_title(self._t("cloud_sync")),
+            ft.Text(self._t("cloud_help"), size=14, color=self.p.muted),
+            self._cloud_email,
+            self._cloud_password,
+            self._text_button(self._t("cloud_sign_in"), self._cloud_sign_in),
+            self._text_button(self._t("cloud_sign_up"), self._cloud_sign_up),
+            self._text_button(self._t("back"), self._back_settings),
+        ]
+        self.page.update()
+
+    async def _cloud_sign_in(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._cloud_auth(create=False)
+
+    async def _cloud_sign_up(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        await self._cloud_auth(create=True)
+
+    async def _cloud_auth(self, *, create: bool) -> None:
+        try:
+            config = load_cloud_config()
+        except CloudError as exc:
+            self._toast(str(exc))
+            return
+        if config is None:
+            self._toast(self._t("cloud_not_configured"))
+            return
+        email = self._cloud_email.value or ""
+        password = self._cloud_password.value or ""
+        client = CloudClient(config)
+        self._show_busy()
+        try:
+            if create:
+                session = client.sign_up(email, password)
+                if session is None:
+                    self._hide_busy()
+                    self._toast(self._t("cloud_confirm_email"))
+                    return
+            else:
+                client.sign_in(email, password)
+            if client.session is None:
+                raise CloudError("Sign in again.")
+            save_cloud_session(self.store_path, client.session)
+            await self._attach_cloud(client)
+        except CloudError as exc:
+            self._hide_busy()
+            self._toast(str(exc))
+            return
+        self._hide_busy()
+        await self._show_settings()
+        self.page.update()
+
+    async def _sync_cloud_now(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        if self._cloud is None or self._cloud.session is None:
+            return
+        self._show_busy()
+        try:
+            await pull_or_seed(self._local_repo, self._cloud)
+        except CloudError:
+            self._hide_busy()
+            self._toast(self._t("cloud_sync_failed"))
+            return
+        self._hide_busy()
+        self._toast(self._t("cloud_synced"))
+        await self._show_home()
+        self.page.update()
+
+    async def _cloud_sign_out(self, _event: ft.Event[ft.Control] | None = None) -> None:
+        if self._cloud is not None:
+            self._cloud.sign_out()
+        clear_cloud_session(self.store_path)
+        self._cloud = None
+        self._repo = self._local_repo
+        self._ledger = Ledger(self._repo)
+        await self._show_settings()
+        self.page.update()
+
 
 def _doc_text(filename: str, language: str) -> str:
     path = Path(__file__).resolve().parent.parent / "docs" / filename
@@ -3400,4 +3584,9 @@ def _amount_text(cents: int) -> str:
 
 
 async def main(page: ft.Page) -> None:
-    await BudgetAnimalApp(page).mount()
+    app = BudgetAnimalApp(page)
+    try:
+        await app.mount()
+    except Exception as exc:
+        record_crash(app.store_path, exc)
+        raise
